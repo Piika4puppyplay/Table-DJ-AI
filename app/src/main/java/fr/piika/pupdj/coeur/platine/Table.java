@@ -1,0 +1,87 @@
+package fr.piika.pupdj.coeur.platine;
+
+import fr.piika.pupdj.coeur.dsp.*;
+
+/**
+ * La table de mixage : 4 platines, crossfader A/B, launchpad, sortie générale
+ * (égaliseur 10 bandes, balance, élargissement stéréo, volume, limiteur) et
+ * enregistrement. Ne connaît pas Android : on lui demande un bloc, elle le remplit.
+ */
+public final class Table {
+    public static final int BLOC = 512;
+    public final Platine[] platines = { new Platine(1), new Platine(2), new Platine(3), new Platine(4) };
+    public final Launchpad launchpad = new Launchpad();
+    public final Egaliseur10 eq10 = new Egaliseur10(Piste.FE);
+    public final Stereo stereo = new Stereo();
+    public final Limiteur limiteur = new Limiteur(Piste.FE);
+    public final Enregistreur enregistreur = new Enregistreur();
+    public final Enchaineur enchaineur = new Enchaineur(this);
+    public volatile double crossfader = 0;      // -1 = A, 1 = B
+    public volatile boolean courbeCoupe;        // false = douce, true = coupe nette (scratch)
+    public volatile double volumeGeneral = 0.9;
+    public volatile float niveauG, niveauD;
+
+    private final float[] tl = new float[BLOC], tr = new float[BLOC];
+
+    /** Remplit l et r (n ≤ BLOC). Appelé par le fil audio uniquement. */
+    public void calculer(float[] l, float[] r, int n) {
+        java.util.Arrays.fill(l, 0, n, 0f); java.util.Arrays.fill(r, 0, n, 0f);
+        enchaineur.avancer(n);
+        double x = crossfader;
+        for (Platine p : platines) {
+            p.calculer(tl, tr, n);
+            double g = p.volume * p.volume * p.gainAuto * gainCrossfader(p.cote, x);
+            if (g <= 0) continue;
+            float gf = (float) g;
+            for (int i = 0; i < n; i++) { l[i] += tl[i] * gf; r[i] += tr[i] * gf; }
+        }
+        launchpad.mixer(l, r, n);
+        eq10.traiter(l, r, n);
+        stereo.traiter(l, r, n);
+        float vg = (float) volumeGeneral;
+        for (int i = 0; i < n; i++) { l[i] *= vg; r[i] *= vg; }
+        limiteur.traiter(l, r, n);
+        float pl = 0, pr = 0;
+        for (int i = 0; i < n; i++) { pl = Math.max(pl, Math.abs(l[i])); pr = Math.max(pr, Math.abs(r[i])); }
+        niveauG = Math.max(pl, niveauG * 0.85f); niveauD = Math.max(pr, niveauD * 0.85f);
+        enregistreur.deposer(l, r, n);
+    }
+
+    double gainCrossfader(Platine.Cote c, double x) {
+        if (c == Platine.Cote.AUCUN) return 1;
+        double v = c == Platine.Cote.A ? -x : x;          // -1 = coupé … 1 = plein
+        if (courbeCoupe) return v > -0.9 ? 1 : 0;
+        double t = (v + 1) / 2;                            // 0..1
+        return Math.sin(Math.min(1, t * 2) * Math.PI / 2); // puissance constante, plein dès le milieu
+    }
+
+    /** Cale le tempo et le temps de « suiveuse » sur « meneuse ». */
+    public boolean synchroniser(Platine suiveuse, Platine meneuse) {
+        Piste ps = suiveuse.piste, pm = meneuse.piste;
+        if (ps == null || pm == null || ps.bpm <= 0 || pm.bpm <= 0) return false;
+        double cible = meneuse.bpmJoue();
+        // demi/double tempo si c'est plus proche (ex. 70 ↔ 140)
+        double rapport = cible / ps.bpm;
+        if (rapport > 1.5) rapport /= 2; else if (rapport < 0.67) rapport *= 2;
+        suiveuse.tempo = rapport; suiveuse.poussee = 0;
+        if (suiveuse.lecture) {
+            double dphase = meneuse.phaseTemps() - suiveuse.phaseTemps();
+            if (dphase > 0.5) dphase -= 1; if (dphase < -0.5) dphase += 1;
+            suiveuse.sauter(suiveuse.position() + dphase * ps.tramesParTemps());
+        }
+        return true;
+    }
+
+    /** La platine qui joue le plus fort : la référence du tempo général. */
+    public Platine meneuse() {
+        Platine m = null; double best = -1;
+        for (Platine p : platines) {
+            if (p.piste == null || !p.lecture) continue;
+            double g = p.volume * p.gainAuto * gainCrossfader(p.cote, crossfader);
+            if (g > best) { best = g; m = p; }
+        }
+        return m;
+    }
+
+    public double bpmGeneral() { Platine m = meneuse(); return m == null ? 0 : m.bpmJoue(); }
+}

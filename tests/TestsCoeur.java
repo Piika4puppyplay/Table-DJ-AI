@@ -1,0 +1,85 @@
+import fr.piika.pupdj.coeur.analyse.*;
+import fr.piika.pupdj.coeur.ia.*;
+import fr.piika.pupdj.coeur.platine.*;
+import java.nio.file.*;
+import java.util.*;
+
+/** Tests du cœur (sans Android). Lancer : voir tests/lancer.sh */
+public class TestsCoeur {
+    static int echecs = 0;
+    static void verifier(boolean ok, String quoi) { System.out.println((ok ? "OK    " : "ÉCHEC ") + quoi); if (!ok) echecs++; }
+
+    public static void main(String[] a) throws Exception {
+        Path sortie = Paths.get(a.length > 0 ? a[0] : "/tmp/pupdj-tests"); Files.createDirectories(sortie);
+        // 1. Morceau de synthèse : 128 BPM, la mineur, mélodie connue
+        int[] melodie = new int[16 * 16]; Random r = new Random(4);
+        int[] gamme = {57, 59, 60, 62, 64, 65, 67, 69};
+        for (int i = 0; i < melodie.length; i++) melodie[i] = (i % 2 == 0) ? Melodie.jetonNote(gamme[(i / 2 * 3) % 8] + ((i / 2) % 5 == 0 ? 0 : 0)) : Melodie.TENUE;
+        Piste p = Synthe.rendre(melodie, 128, true, "test");
+        float[] mono = p.mono();
+        Tempo.Resultat t = Tempo.analyser(mono, Piste.FE);
+        verifier(Math.abs(t.bpm - 128) < 0.6, "tempo détecté " + t.bpm + " (attendu 128), 1er temps " + t.premierTemps);
+        double tpt = Piste.FE * 60.0 / 128, ph = (t.premierTemps % tpt) / tpt;
+        verifier(ph < 0.08 || ph > 0.92, "phase du premier temps " + String.format("%.3f", ph));
+        Tonalite.Resultat k = Tonalite.analyser(mono, Piste.FE);
+        verifier((k.tonique == 9 && k.mineur) || (k.tonique == 0 && !k.mineur), "tonalité " + k.nom() + " " + k.code() + " (attendu la mineur ou do majeur, relatif)");
+        int[] ext = Melodie.jetons(mono, Piste.FE, 128, 0);
+        int bons = 0, total = 0;
+        for (int i = 0; i < Math.min(ext.length, melodie.length); i++) if (melodie[i] >= 2) { total++; if (ext[i] == melodie[i] || (ext[i] >= 2 && Math.abs(Melodie.midiDuJeton(ext[i]) - Melodie.midiDuJeton(melodie[i])) % 12 == 0)) bons++; }
+        verifier(bons > total * 0.7, "mélodie extraite : " + bons + "/" + total + " attaques justes");
+        // 2. MIDI aller-retour
+        byte[] mid = Midi.ecrire(melodie, 128); Files.write(sortie.resolve("melodie.mid"), mid);
+        Midi.Lu lu = Midi.lire(mid);
+        boolean egal = true; for (int i = 0; i < melodie.length; i++) if (lu.jetons[i] != melodie[i]) { egal = false; System.out.println("  diff " + i + " " + lu.jetons[i] + " vs " + melodie[i]); break; }
+        verifier(egal && Math.abs(lu.bpm - 128) < 0.1, "MIDI écrit puis relu à l'identique (" + lu.bpm + " BPM)");
+        // 3. Apprentissage : amorçage + la mélodie
+        List<int[]> corpus = Amorcage.generer(400, 1); corpus.add(melodie);
+        ReseauMelodie ia = new ReseauMelodie(7);
+        long t0 = System.currentTimeMillis();
+        double e0 = Double.NaN;
+        double e = ia.apprendre(corpus, 6, 0.02, 3, (pa, ps, err) -> { System.out.printf("  passe %d/%d erreur %.3f%n", pa, ps, err); return true; });
+        System.out.println("  apprentissage " + (System.currentTimeMillis() - t0) + " ms, " + ia.exemplesVus + " exemples");
+        verifier(e < Math.log(50) * 0.6, "l'erreur baisse sous 60 % du hasard (" + String.format("%.3f", e) + " vs " + String.format("%.3f", Math.log(50)) + ")");
+        int[] idee = ia.inventer(null, 64, 0.8, 9, true, 11);
+        int hors = 0; int[] gm = {0, 2, 3, 5, 7, 8, 10};
+        for (int j : idee) if (j >= 2) { int pc = ((Melodie.midiDuJeton(j) - 9) % 12 + 12) % 12; boolean ok = false; for (int g : gm) ok |= g == pc; if (!ok) hors++; }
+        verifier(hors == 0, "mélodie inventée dans la gamme de la mineur (" + Arrays.toString(Arrays.copyOf(idee, 16)) + ")");
+        Files.write(sortie.resolve("idee.mid"), Midi.ecrire(idee, 128));
+        // 4. ONNX : export, relecture, et contexte de test pour ONNX Runtime
+        byte[] onnx = ia.versOnnx(); Files.write(sortie.resolve("melodie.onnx"), onnx);
+        ReseauMelodie relu = ReseauMelodie.depuisOnnx(onnx);
+        int[] ctx = Arrays.copyOfRange(melodie, 0, 16);
+        float[] p1 = ia.predire(ctx), p2 = relu.predire(ctx); double d = 0; for (int i = 0; i < p1.length; i++) d = Math.max(d, Math.abs(p1[i] - p2[i]));
+        verifier(d < 1e-6, "ONNX relu à l'identique (écart " + d + ")");
+        StringBuilder sb = new StringBuilder(); for (int x : ctx) sb.append(x).append(' '); sb.append('\n');
+        for (float x : p1) sb.append(x).append(' '); Files.write(sortie.resolve("reference.txt"), sb.toString().getBytes());
+        MemoireMix mm = new MemoireMix();
+        Files.write(sortie.resolve("memoire_mix.onnx"), mm.versOnnx());
+        float[] x = MemoireMix.caracteristiques(128, 126, 1, Enchaineur.Style.NORMAL);
+        Files.write(sortie.resolve("reference_mix.txt"), (Arrays.toString(x) + "\n" + mm.note(x)).getBytes());
+        verifier(mm.meilleurStyle(128, 128, 0) != null, "style conseillé tempo égal : " + mm.meilleurStyle(128, 128, 0) + " ; écart 6 % : " + mm.meilleurStyle(128, 120, 3));
+        try { ReseauMelodie.depuisOnnx(mm.versOnnx()); verifier(false, "refus d'un modèle d'un autre type"); }
+        catch (java.io.IOException ex) { verifier(true, "refus d'un modèle d'un autre type : " + ex.getMessage()); }
+        try { Onnx.lire(Arrays.copyOf(onnx, 1000)); verifier(false, "refus d'un ONNX tronqué"); }
+        catch (Exception ex) { verifier(ex instanceof java.io.IOException, "refus d'un ONNX tronqué : " + ex.getMessage()); }
+        // 5. Table : 4 platines, enchaînement normal, enregistrement
+        Table tb = new Table();
+        Piste p2b = Synthe.rendre(Melodie.transposer(melodie, 7), 124, true, "test2"); p2b.bpm = 124;
+        p.bpm = 128; p.premierTemps = 0;
+        tb.platines[0].piste = p; tb.platines[1].piste = p2b; tb.platines[0].lecture = true;
+        tb.enregistreur.demarrer(sortie.resolve("mix.wav").toFile());
+        float[] l = new float[Table.BLOC], rr = new float[Table.BLOC];
+        String refus = tb.enchaineur.lancer(tb.platines[0], tb.platines[1], Enchaineur.Style.NORMAL);
+        verifier(refus == null, "enchaînement lancé " + (refus == null ? "" : refus));
+        final boolean[] fini = {false}; tb.enchaineur.ecouteur = (s, c, st, an) -> fini[0] = !an;
+        double max = 0;
+        for (int b = 0; b < 44100 * 20 / Table.BLOC; b++) { tb.calculer(l, rr, Table.BLOC); for (int i = 0; i < Table.BLOC; i++) max = Math.max(max, Math.abs(l[i])); }
+        tb.enregistreur.arreter();
+        verifier(fini[0] && !tb.platines[0].lecture && tb.platines[1].lecture, "enchaînement fini : platine 1 arrêtée, platine 2 joue");
+        verifier(Math.abs(tb.platines[1].bpmJoue() - 128) < 0.01, "platine 2 calée à " + tb.platines[1].bpmJoue() + " BPM");
+        verifier(max <= 1.0, "limiteur : crête " + max);
+        verifier(Files.size(sortie.resolve("mix.wav")) > 44 + 44100 * 4 * 15, "enregistrement WAV écrit (" + Files.size(sortie.resolve("mix.wav")) + " octets)");
+        System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
+        System.exit(echecs == 0 ? 0 : 1);
+    }
+}
