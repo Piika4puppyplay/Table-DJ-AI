@@ -5,13 +5,19 @@ package fr.piika.pupdj.coeur.platine;
  *  - AGRESSIF : 4 temps, écho sur la sortante, coupure nette au milieu ;
  *  - NORMAL : 16 temps, fondu à puissance constante, échange des graves au milieu ;
  *  - SUPERPOSITION : 32 temps, les deux jouent ensemble, graves échangés à la fin.
+ * Les durées se règlent (Style.temps). Si les deux platines sont de part et
+ * d'autre du crossfader (A et B), le passage se fait EN BOUGEANT LE CROSSFADER,
+ * comme un DJ en A/B ; sinon par le volume de chaque platine.
  * Points de sortie (platine sortante) et d'entrée (platine entrante) respectés
  * s'ils sont posés ; sinon : maintenant, et le premier temps du morceau.
  */
 public final class Enchaineur {
     public enum Style {
-        AGRESSIF(4), NORMAL(16), SUPERPOSITION(32);
-        public final int temps; Style(int t) { temps = t; }
+        AGRESSIF(4, 1, 16), NORMAL(16, 4, 64), SUPERPOSITION(32, 8, 128);
+        /** Durée en temps (réglable entre min et max). */
+        public volatile int temps; public final int tempsDefaut, min, max;
+        Style(int t, int mi, int ma) { temps = tempsDefaut = t; min = mi; max = ma; }
+        public void regler(int t) { temps = Math.max(min, Math.min(max, t)); }
     }
 
     public interface Ecouteur { void fini(Platine source, Platine cible, Style style, boolean annule); }
@@ -26,7 +32,13 @@ public final class Enchaineur {
     private boolean echoS; private double echoTempsS, echoRetourS;
     private volatile String etat = "";
 
+    /** Passer par le crossfader quand les deux platines sont en A et en B. */
+    public volatile boolean auCrossfader = true;
+    private boolean parCrossfader; private double xS, xT;
+
     public Enchaineur(Table table) { this.table = table; }
+    /** Le passage en cours se fait au crossfader (A/B). */
+    public boolean parCrossfader() { return actif && parCrossfader; }
 
     public boolean actif() { return actif; }
     /** Le passage a commencé (les deux morceaux jouent). */
@@ -58,6 +70,8 @@ public final class Enchaineur {
         gravesS = s.eq.gravesDb; gravesT = t.eq.gravesDb; coteS = s.cote; coteT = t.cote;
         echoS = s.echo.actif; echoTempsS = s.echo.temps; echoRetourS = s.echo.retour;
         t.lecture = false; t.gainAuto = 0;
+        parCrossfader = auCrossfader && s.cote != Platine.Cote.AUCUN && t.cote != Platine.Cote.AUCUN && s.cote != t.cote;
+        xS = s.cote == Platine.Cote.A ? -1 : 1; xT = -xS;
         etat = "Attente du temps…";
         juge.reinitialiser();
         actif = true;
@@ -73,13 +87,16 @@ public final class Enchaineur {
             attente -= n;
             if (attente > 0) return;
             double entree = t.pointEntree >= 0 ? t.pointEntree : t.piste.premierTemps;
-            t.sauter(entree); t.lecture = true; demarre = true;
-            s.cote = Platine.Cote.AUCUN; t.cote = Platine.Cote.AUCUN;
+            t.sauter(entree); demarre = true;
+            if (parCrossfader) { table.crossfader = xS; t.gainAuto = 1; }
+            else { s.cote = Platine.Cote.AUCUN; t.cote = Platine.Cote.AUCUN; }
+            t.lecture = true;
             if (style == Style.AGRESSIF) { s.echo.actif = true; s.echo.temps = 0.5; s.echo.retour = 0.55; }
             etat = style.name();
         }
         ecoule += n;
         double p = Math.min(1, ecoule / duree);
+        if (parCrossfader) { auCrossfader(p); if (p >= 1) terminer(false); return; }
         switch (style) {
             case AGRESSIF:
                 t.gainAuto = 1; t.eq.gravesDb = p < 0.5 ? -26 : gravesT;
@@ -95,9 +112,28 @@ public final class Enchaineur {
         if (p >= 1) terminer(false);
     }
 
+    /** A/B : on bouge le crossfader de la sortante vers l'entrante ; les graves s'échangent aussi. */
+    private void auCrossfader(double p) {
+        double k;
+        switch (style) {
+            case AGRESSIF: k = p < 0.5 ? 0 : 1; break;                                   // coupe nette sur le temps
+            case NORMAL: k = p; break;                                                   // balayage régulier
+            default: k = p < 0.2 ? p / 0.2 * 0.5 : p < 0.75 ? 0.5 : 0.5 + (p - 0.75) / 0.25 * 0.5; // au milieu, ensemble
+        }
+        table.crossfader = xS + (xT - xS) * k;
+        double bascule = style == Style.SUPERPOSITION ? 0.75 : 0.5;
+        t.eq.gravesDb = p < bascule ? -26 : gravesT; s.eq.gravesDb = p < bascule ? gravesS : -26;
+    }
+
     private void terminer(boolean annule) {
         actif = false;
         if (annule && !demarre) { t.gainAuto = 1; etat = "Annulé"; prevenir(true); return; }
+        if (parCrossfader) {
+            t.eq.gravesDb = gravesT; s.eq.gravesDb = gravesS; t.gainAuto = 1; s.gainAuto = 1;
+            if (annule) table.crossfader = xS; else { s.lecture = false; table.crossfader = xT; }
+            s.echo.actif = echoS; s.echo.temps = echoTempsS; s.echo.retour = echoRetourS;
+            etat = annule ? "Annulé" : "Fini"; prevenir(annule); return;
+        }
         if (annule) { t.gainAuto = 1; s.gainAuto = 1; t.eq.gravesDb = gravesT; s.eq.gravesDb = gravesS; s.cote = coteS; t.cote = coteT; }
         else {
             s.lecture = false; s.gainAuto = 1; s.eq.gravesDb = gravesS; t.gainAuto = 1; t.eq.gravesDb = gravesT;

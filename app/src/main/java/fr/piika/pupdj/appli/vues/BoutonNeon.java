@@ -32,7 +32,9 @@ public class BoutonNeon extends View {
 
     @Override protected void onMeasure(int w, int h) {
         pTexte.setTypeface(Theme.corps());
-        int lw = (int) (pTexte.measureText(texte) + Neon.dp(getContext(), Theme.avance() ? 26 : 20));
+        pTexte.setTextSize(Neon.dp(getContext(), 12));
+        float larg = 0; for (String ligne : texte.split("\n")) larg = Math.max(larg, pTexte.measureText(ligne));
+        int lw = (int) (larg + Neon.dp(getContext(), Theme.avance() ? 26 : 20));
         setMeasuredDimension(resolveSize(Math.max(lw, Neon.dpi(getContext(), 44)), w), resolveSize(Neon.dpi(getContext(), Theme.avance() ? 44 : 36), h));
     }
 
@@ -63,8 +65,15 @@ public class BoutonNeon extends View {
             pTexte.setColor(plein ? Neon.FOND : col);
         }
         pTexte.setTypeface(Theme.corps());
-        float ty = getHeight() / 2f - (pTexte.descent() + pTexte.ascent()) / 2;
-        c.drawText(texte, getWidth() / 2f, ty, pTexte);
+        // Plusieurs lignes possibles (« \n ») ; le texte rétrécit s'il ne tient pas dans un bouton étroit.
+        String[] lignes = texte.split("\n");
+        float taille = Neon.dp(getContext(), 12); pTexte.setTextSize(taille);
+        float larg = 0; for (String l : lignes) larg = Math.max(larg, pTexte.measureText(l));
+        float dispo = getWidth() - Neon.dp(getContext(), 12);
+        if (larg > dispo && larg > 0) pTexte.setTextSize(Math.max(Neon.dp(getContext(), 8), taille * dispo / larg));
+        float hl = pTexte.descent() - pTexte.ascent();
+        float ty = getHeight() / 2f - (pTexte.descent() + pTexte.ascent()) / 2 - hl * (lignes.length - 1) / 2f;
+        for (String l : lignes) { c.drawText(l, getWidth() / 2f, ty, pTexte); ty += hl; }
         if (appuye && Theme.avance() && Theme.animations()) c.restore();
     }
 

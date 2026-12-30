@@ -30,7 +30,7 @@ public final class PiloteCreatif {
         boolean enchainement = t.enchaineur.actif();
 
         // 1. Superposition
-        if (r.superpositions && candidate != null && !candidate.lecture && candidate.piste != null && jouent < r.couchesMax
+        if (r.superpositions && candidate != null && !candidate.lecture && candidate.piste != null && jouent < r.couchesEffectives()
                 && !enchainement && resteTemps > 96 && t.horloge >= prochaineCouche && !t.automate.occupe(candidate)) {
             Piste pc = candidate.piste;
             int d = Tonalite.distanceCamelot(pp.tonaliteCamelot, pp.mineur, pc.tonaliteCamelot, pc.mineur);
@@ -42,9 +42,14 @@ public final class PiloteCreatif {
                 if (pos < 0) pos = pc.premierTemps;
                 candidate.tempo = rapport; candidate.poussee = 0;
                 double duree = 32 + 32 * h.nextInt(2);                        // 32 ou 64 temps ensemble
-                t.automate.fonduEntree(t, candidate, debut, 8, pos, true);
-                t.automate.fonduSortie(candidate, debut + 8 + duree, 8, r.effetsAuto);
-                prochaineCouche = debut + 8 + duree + 16 + 32 * (1 - r.audace);
+                double fe = t.fonduEntree, fs = t.fonduSortie;
+                // Avec 3 ou 4 platines permises, les couches s'empilent : la suivante peut entrer
+                // pendant que la première joue encore (jusqu'à 4 sons ensemble).
+                boolean empiler = r.couchesEffectives() >= 3 && jouent >= 1;
+                if (empiler) duree += 32;
+                t.automate.fonduEntree(t, candidate, debut, fe, pos, true);
+                t.automate.fonduSortie(candidate, debut + fe + duree, fs, r.effetsAuto);
+                prochaineCouche = empiler ? debut + fe + 16 + 16 * (1 - r.audace) : debut + fe + duree + 16 + 32 * (1 - r.audace);
                 derniereAction = "superposition de « " + pc.titre + " »";
                 return;
             }

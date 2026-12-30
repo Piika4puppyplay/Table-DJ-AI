@@ -86,6 +86,12 @@ public final class Session {
     public static boolean vueSimple(Context c) { return pr(c).getBoolean("vueSimple", true); }
     public static void vueSimple(Context c, boolean v) { pr(c).edit().putBoolean("vueSimple", v).apply(); }
 
+    /** Fonctions qui se coupent : « Refaire une mélodie » et l'onglet LABO expérimental. */
+    public static boolean remake(Context c) { return pr(c).getBoolean("remake", true); }
+    public static void remake(Context c, boolean v) { pr(c).edit().putBoolean("remake", v).apply(); }
+    public static boolean labo(Context c) { return pr(c).getBoolean("labo", true); }
+    public static void labo(Context c, boolean v) { pr(c).edit().putBoolean("labo", v).apply(); }
+
     public static String langue(Context c) { return pr(c).getString("langue", ""); }
     public static void langue(Context c, String fichier) { pr(c).edit().putString("langue", fichier).apply(); }
 }

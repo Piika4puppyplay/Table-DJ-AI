@@ -14,8 +14,9 @@ import fr.piika.pupdj.coeur.platine.*;
 public final class PageTable implements Page {
     private final MainActivity a; private final View vue; private final BlocPlatine[] blocs = new BlocPlatine[4];
     private final BoutonNeon rec, lancer, aime, aimePas, pilote; private final TextView etatPilote; private final Curseur xf; private final TextView conseil;
-    private int source = 0, cible = 1; private Enchaineur.Style style = Enchaineur.Style.NORMAL;
-    private final BoutonNeon bSource, bCible, bStyle; private final BoutonNeon toutIA;
+    private int source = 0, cible = 1;
+    private final BoutonNeon bSource, bCible; private final BoutonNeon toutIA;
+    private final BoutonNeon[] bStyles = new BoutonNeon[4], bModes = new BoutonNeon[3];
 
     public PageTable(MainActivity a) {
         this.a = a; Table t = a.moteur.table;
@@ -57,12 +58,9 @@ public final class PageTable implements Page {
         LinearLayout l2 = Outils.ligne(a);
         bSource = new BoutonNeon(a, "", Neon.PLATINES[source]).action(() -> a.choisir(L.t("Platine qui sort"), noms(), i -> { source = i; maj(); }));
         bCible = new BoutonNeon(a, "", Neon.PLATINES[cible]).action(() -> a.choisir(L.t("Platine qui entre"), noms(), i -> { cible = i; maj(); }));
-        bStyle = new BoutonNeon(a, "", Neon.VIOLET).action(() -> a.choisir(L.t("Style d'enchaînement"),
-                new String[]{L.t("Agressif (4 temps, coupure + écho)"), L.t("Normal (16 temps, fondu, graves échangés)"), L.t("Superposition (32 temps, les deux ensemble)")},
-                i -> { style = Enchaineur.Style.values()[i]; maj(); }));
         BoutonNeon ia = new BoutonNeon(a, L.t("Conseil IA"), Neon.VIOLET).action(this::conseilIA);
         lancer = new BoutonNeon(a, L.t("ENCHAÎNER"), Neon.VERT).action(this::lancerOuAnnuler);
-        l2.addView(bSource); l2.addView(Outils.texte(a, " → ", Neon.GRIS, 14)); l2.addView(bCible); l2.addView(bStyle); l2.addView(ia); l2.addView(lancer);
+        l2.addView(bSource); l2.addView(Outils.texte(a, " → ", Neon.GRIS, 14)); l2.addView(bCible); l2.addView(ia); l2.addView(lancer);
         HorizontalScrollView h2 = new HorizontalScrollView(a); h2.addView(l2); m.addView(h2);
         conseil = Outils.texte(a, "", Neon.GRIS, 11); m.addView(conseil);
         LinearLayout l3 = Outils.ligne(a);
@@ -71,8 +69,43 @@ public final class PageTable implements Page {
         l3.addView(Outils.texte(a, L.t("Noter le dernier enchaînement (l'IA apprend tes goûts) :") + " ", Neon.GRIS, 11)); l3.addView(aime); l3.addView(aimePas);
         m.addView(l3);
         c.addView(m);
+
+        // En bas de la page : les styles d'enchaînement en gros boutons, et la façon d'utiliser les platines.
+        var rp = a.moteur.pilote.reglages;
+        LinearLayout bas = Outils.panneau(a, Neon.VIOLET);
+        bas.addView(Outils.titre(a, L.t("STYLE D'ENCHAÎNEMENT"), Neon.VIOLET));
+        LinearLayout ls = Outils.ligne(a);
+        int[] cs = {Neon.VERT, Neon.CYAN, Neon.ROUGE, Neon.ROSE};
+        for (int k = 0; k < 4; k++) {
+            final int st = k - 1;
+            bStyles[k] = new BoutonNeon(a, "", cs[k]).action(() -> { rp.styleImpose = st; a.moteur.pilote.sauverReglages(); maj(); });
+            ls.addView(bStyles[k], new LinearLayout.LayoutParams(0, Neon.dpi(a, 58), 1));
+        }
+        bas.addView(ls);
+        bas.addView(Outils.titre(a, L.t("PLATINES DE L'IA"), Neon.VIOLET));
+        LinearLayout lm = Outils.ligne(a);
+        String[] nm = {L.t("LIBRE"), "A / B", "A B C D"};
+        for (int k = 0; k < 3; k++) {
+            final int mo = k;
+            bModes[k] = new BoutonNeon(a, nm[k], Neon.JAUNE).action(() -> { rp.modePlatines = mo; a.moteur.pilote.sauverReglages(); maj(); });
+            lm.addView(bModes[k], new LinearLayout.LayoutParams(0, Neon.dpi(a, 50), 1));
+        }
+        bas.addView(lm);
+        aideBas = Outils.texte(a, "", Neon.GRIS, 11); bas.addView(aideBas);
+        c.addView(bas);
         vue = Outils.defilant(a, c);
         maj();
+    }
+
+    private TextView aideBas;
+
+    /** Le style choisi en bas de page, ou celui que l'IA préfère pour ces deux morceaux. */
+    private Enchaineur.Style style() {
+        int i = a.moteur.pilote.reglages.styleImpose;
+        if (i >= 0 && i < Enchaineur.Style.values().length) return Enchaineur.Style.values()[i];
+        Piste ps = a.moteur.table.platines[source].piste, pc = a.moteur.table.platines[cible].piste;
+        if (ps == null || pc == null || ps.bpm <= 0 || pc.bpm <= 0) return Enchaineur.Style.NORMAL;
+        return a.moteur.memoire.meilleurStyle(ps.bpm, pc.bpm, distance(ps, pc));
     }
 
     private String[] noms() { String[] n = new String[4]; for (int i = 0; i < 4; i++) { Piste p = a.moteur.table.platines[i].piste; n[i] = L.t("Platine") + " " + (i + 1) + (p == null ? "" : " — " + p.titre); } return n; }
@@ -85,7 +118,17 @@ public final class PageTable implements Page {
     private void maj() {
         bSource.texte(L.t("Sort") + " " + (source + 1)); bSource.couleur(Neon.PLATINES[source]);
         bCible.texte(L.t("Entre") + " " + (cible + 1)); bCible.couleur(Neon.PLATINES[cible]);
-        bStyle.texte(style == Enchaineur.Style.AGRESSIF ? L.t("Agressif") : style == Enchaineur.Style.NORMAL ? L.t("Normal") : L.t("Superposition"));
+        var rp = a.moteur.pilote.reglages; Enchaineur.Style style = style();
+        String[] ns = {"🤖 " + L.t("IA CHOISIT"), L.t("NORMAL"), L.t("AGRESSIF"), L.t("SUPERPOSITION")};
+        for (int k = 0; k < 4; k++) {
+            String sous = k == 0 ? "" : "\n" + Enchaineur.Style.values()[k - 1].temps + " " + L.t("temps");
+            bStyles[k].texte(ns[k] + sous); bStyles[k].allume(rp.styleImpose == k - 1);
+        }
+        for (int k = 0; k < 3; k++) bModes[k].allume(rp.modePlatines == k);
+        String[] am = {L.t("Libre : l'IA prend les platines libres et superpose selon tes réglages."),
+                L.t("A / B : comme un DJ à deux platines, la 1 et la 2, et l'enchaînement se fait au crossfader. Les platines 3 et 4 ne servent qu'aux superpositions."),
+                L.t("A B C D : les 4 platines à tour de rôle (1 → 2 → 3 → 4), enchaînements au crossfader, et jusqu'à 4 morceaux ensemble quand ils vont bien ensemble.")};
+        aideBas.setText(am[rp.modePlatines] + " " + L.t("Le style vaut pour le bouton ENCHAÎNER et pour le set de l'IA.") + (rp.styleImpose < 0 ? " " + L.t("IA choisit : pour ces deux morceaux elle prendrait") + " « " + nomStyle(style) + " »." : ""));
         Piste ps = a.moteur.table.platines[source].piste, pc = a.moteur.table.platines[cible].piste;
         if (ps != null && pc != null && ps.bpm > 0 && pc.bpm > 0) {
             int d = distance(ps, pc);
@@ -95,10 +138,12 @@ public final class PageTable implements Page {
         } else conseil.setText(L.t("Charge un morceau sur les deux platines pour que l'IA note l'enchaînement."));
     }
 
+    private static String nomStyle(Enchaineur.Style s) { return s == Enchaineur.Style.AGRESSIF ? L.t("agressif") : s == Enchaineur.Style.NORMAL ? L.t("normal") : L.t("superposition"); }
+
     private void conseilIA() {
         Piste ps = a.moteur.table.platines[source].piste, pc = a.moteur.table.platines[cible].piste;
         if (ps == null || pc == null || ps.bpm <= 0 || pc.bpm <= 0) { a.message(L.t("Charge un morceau sur les deux platines pour que l'IA note l'enchaînement.")); return; }
-        style = a.moteur.memoire.meilleurStyle(ps.bpm, pc.bpm, distance(ps, pc)); maj();
+        a.moteur.pilote.reglages.styleImpose = -1; a.moteur.pilote.sauverReglages(); maj(); Enchaineur.Style style = style();
         // Compétence DJ : où sortir ? Fin de phrase de 32 temps la plus proche après la position actuelle.
         Platine s = a.moteur.table.platines[source];
         if (s.pointSortie < 0 && ps.tramesParTemps() > 0) {
@@ -112,7 +157,7 @@ public final class PageTable implements Page {
     private void lancerOuAnnuler() {
         Table t = a.moteur.table;
         if (t.enchaineur.actif()) { t.enchaineur.annuler(); return; }
-        String refus = t.enchaineur.lancer(t.platines[source], t.platines[cible], style);
+        String refus = t.enchaineur.lancer(t.platines[source], t.platines[cible], style());
         if (refus != null) a.message(L.t(refus));
     }
 

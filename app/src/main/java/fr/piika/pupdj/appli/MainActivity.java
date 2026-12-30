@@ -63,6 +63,12 @@ public class MainActivity extends Activity {
                 new PageIA(this), new PageBibliotheque(this), new PageReglages(this), new PageSetIA(this) };
         String[] noms = { L.t("TABLE"), L.t("EFFETS"), L.t("SORTIE"), L.t("LAUNCHPAD"), L.t("IA"), L.t("MUSIQUE"), L.t("RÉGLAGES"), L.t("SET IA") };
         int[] couleurs = { Neon.CYAN, Neon.ROSE, Neon.VERT, Neon.JAUNE, Neon.VIOLET, Neon.CYAN, Neon.GRIS, Neon.ROSE };
+        // Onglet LABO (expérimental), en dernier pour ne pas déplacer les autres ; se coupe dans les Réglages.
+        if (Session.labo(this)) {
+            pages = java.util.Arrays.copyOf(pages, pages.length + 1); pages[pages.length - 1] = new PageLabo(this);
+            noms = java.util.Arrays.copyOf(noms, noms.length + 1); noms[noms.length - 1] = "🧪 " + L.t("LABO");
+            couleurs = java.util.Arrays.copyOf(couleurs, couleurs.length + 1); couleurs[couleurs.length - 1] = Neon.JAUNE;
+        }
         TextView logo = new TextView(this);
         android.text.SpannableString ls = new android.text.SpannableString("PUP DJ");
         ls.setSpan(new android.text.style.ForegroundColorSpan(Neon.ROSE), 0, 3, 0); ls.setSpan(new android.text.style.ForegroundColorSpan(Neon.CYAN), 4, 6, 0);
@@ -80,7 +86,7 @@ public class MainActivity extends Activity {
         popup = new PopupAvis(this, cadre); moteur.avis.demandeur = popup::montrer;
         fond = racine;
         setContentView(cadre);
-        int p = pageActive < 0 ? 0 : pageActive; pageActive = -1; montrer(p);
+        int p = pageActive < 0 || pageActive >= pages.length ? 0 : pageActive; pageActive = -1; montrer(p);
     }
 
     public void montrer(int i) {

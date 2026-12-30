@@ -15,4 +15,13 @@ public final class ReglagesPilote {
     public volatile double partMinimale = 0.6;
     /** L'IA lance aussi les pads du launchpad pendant le set (si elle a appris tes habitudes). */
     public volatile boolean padsIA = true;
+
+    /** Façon d'utiliser les platines : LIBRE (comme avant), AB (platines 1 et 2 au crossfader), ABCD (les 4 à tour de rôle, jusqu'à 4 ensemble). */
+    public static final int LIBRE = 0, AB = 1, ABCD = 2;
+    public volatile int modePlatines = LIBRE;
+    /** Style imposé aux enchaînements du pilote : -1 = l'IA choisit, sinon l'indice dans Enchaineur.Style. */
+    public volatile int styleImpose = -1;
+
+    /** Nombre de platines qui peuvent jouer ensemble, selon le mode. */
+    public int couchesEffectives() { return modePlatines == ABCD ? 4 : Math.max(1, Math.min(4, couchesMax)); }
 }

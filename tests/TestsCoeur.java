@@ -135,8 +135,8 @@ public class TestsCoeur {
         int[] longue = new int[16 * 16 * 12]; for (int q = 0; q < longue.length; q++) longue[q] = melodie[q % melodie.length];
         Piste principaleP = Synthe.rendre(longue, 128, true, "principale"); principaleP.bpm = 128; principaleP.premierTemps = 0; principaleP.tonaliteCamelot = 8; principaleP.mineur = true;
         Piste coucheP = Synthe.rendre(Melodie.transposer(longue, 0), 126, true, "couche"); coucheP.bpm = 126; coucheP.premierTemps = 0; coucheP.tonaliteCamelot = 8; coucheP.mineur = true;
-        Table tc = new Table(); tc.platines[0].piste = principaleP; tc.platines[0].lecture = true; tc.platines[2].piste = coucheP; tc.reference = tc.platines[0];
-        ReglagesPilote rp = new ReglagesPilote(); rp.audace = 1; rp.pausesReprises = true;
+        Table tc = new Table(); tc.platines[0].piste = principaleP; tc.platines[0].lecture = true; tc.platines[2].piste = coucheP; tc.reference = tc.platines[0]; tc.fonduEntree = 8; tc.fonduSortie = 8;
+        ReglagesPilote rp = new ReglagesPilote(); rp.audace = 1; rp.pausesReprises = true; rp.couchesMax = 2;
         PiloteCreatif pc = new PiloteCreatif(); Random hr = new Random(2);
         double debutCouche = -1, finCouche = -1, gravesCouche = 0; int coupures = 0; boolean enPhase = true; boolean etaitArretee = false;
         for (int b = 0; b < 44100 * 120 / Table.BLOC; b++) {
@@ -152,7 +152,7 @@ public class TestsCoeur {
         verifier(gravesCouche <= -26, "superposition sans graves (une seule basse à la fois)");
         verifier(enPhase, "superposition calée en phase sur la principale");
         verifier(finCouche > debutCouche, "superposition ressortie en fondu (temps " + String.format("%.1f", finCouche) + ")");
-        verifier(coupures > 0 && etaitArretee && tc.platines[0].lecture, "coupure sur le temps puis reprise (" + coupures + ")");
+        verifier(coupures > 0 && etaitArretee && tc.platines[0].lecture, "coupure sur le temps puis reprise (" + coupures + ", arrêt " + etaitArretee + ", rejoue " + tc.platines[0].lecture + ")");
 
         // 6. Fichiers hostiles : octets abîmés au hasard → refus propre (IOException), jamais de plantage
         Random h = new Random(99); int plantages = 0; String premier = "";
@@ -223,7 +223,76 @@ public class TestsCoeur {
             li.renforcer(2, 4, true);
             verifier(avantPad > 0.9 && li.probabilite(5, 8) < 0.35 && li.probabilite(2, 4) >= avantPad - 1e-9, String.format("pad : « erreur » le fait reculer (%.2f → %.2f), « kiffé » le garde", avantPad, li.probabilite(5, 8)));
         }
+        // 8. 1.6 : enchaînement au crossfader (A/B), durées réglables, 4 platines ensemble, remake, labo
+        {
+            Table td = new Table(); td.crossfader = -1;
+            Piste a8 = Synthe.rendre(longue, 128, true, "a8"); a8.bpm = 128; a8.premierTemps = 0;
+            Piste b8 = Synthe.rendre(Melodie.transposer(longue, 5), 128, true, "b8"); b8.bpm = 128; b8.premierTemps = 0;
+            td.platines[0].piste = a8; td.platines[1].piste = b8; td.platines[0].lecture = true;
+            Enchaineur.Style.NORMAL.regler(32);
+            float[] l8 = new float[Table.BLOC], r8 = new float[Table.BLOC];
+            String rf8 = td.enchaineur.lancer(td.platines[0], td.platines[1], Enchaineur.Style.NORMAL);
+            boolean viaXf = td.enchaineur.auCrossfader; double debut8 = -1, fin8 = -1, milieu8 = 9; boolean cotesGardes = true;
+            for (int b = 0; b < 44100 * 30 / Table.BLOC && fin8 < 0; b++) {
+                td.calculer(l8, r8, Table.BLOC);
+                if (td.enchaineur.demarre() && debut8 < 0) debut8 = td.horloge;
+                if (td.enchaineur.demarre()) { if (td.enchaineur.progression() > 0.45 && td.enchaineur.progression() < 0.55) milieu8 = td.crossfader; if (td.platines[0].cote != Platine.Cote.A || td.platines[1].cote != Platine.Cote.B) cotesGardes = false; }
+                if (debut8 >= 0 && !td.enchaineur.actif()) fin8 = td.horloge;
+            }
+            verifier(rf8 == null && viaXf && Math.abs(milieu8) < 0.15 && Math.abs(td.crossfader - 1) < 1e-9 && cotesGardes && !td.platines[0].lecture && td.platines[1].lecture,
+                    String.format("A/B : l'IA enchaîne en bougeant le crossfader (milieu %.2f, fin %.2f), côtés A/B gardés", milieu8, td.crossfader));
+            verifier(Math.abs((fin8 - debut8) - 32) < 1.5, String.format("durée réglable : enchaînement normal réglé à 32 temps → %.1f temps", fin8 - debut8));
+            Enchaineur.Style.NORMAL.regler(1000); boolean borne = Enchaineur.Style.NORMAL.temps == 64; Enchaineur.Style.NORMAL.regler(16);
+            verifier(borne && Enchaineur.Style.NORMAL.temps == 16, "durée réglable : bornée (64 temps max pour « normal »)");
+
+            // 4 platines ensemble (mode ABCD)
+            Table te = new Table(); te.platines[0].piste = principaleP; te.platines[0].lecture = true; te.reference = te.platines[0];
+            for (int k8 = 1; k8 < 4; k8++) { Piste c8 = Synthe.rendre(Melodie.transposer(longue, 0), 128, true, "c" + k8); c8.bpm = 128; c8.premierTemps = 0; c8.tonaliteCamelot = 8; c8.mineur = true; te.platines[k8].piste = c8; }
+            ReglagesPilote r4 = new ReglagesPilote(); r4.audace = 1; r4.pausesReprises = false; r4.coupesEnPleinMorceau = false; r4.modePlatines = ReglagesPilote.ABCD;
+            PiloteCreatif p4 = new PiloteCreatif(); Random h4 = new Random(5); int maxEnsemble = 0;
+            for (int b = 0; b < 44100 * 150 / Table.BLOC; b++) {
+                te.calculer(l8, r8, Table.BLOC);
+                if (b % 86 == 0) { Platine cand = null; for (int k8 = 1; k8 < 4; k8++) if (!te.platines[k8].lecture && !te.automate.occupe(te.platines[k8])) { cand = te.platines[k8]; break; }
+                    p4.decider(te, te.platines[0], cand, r4, h4); p4.derniereAction = ""; }
+                int n = 0; for (Platine q : te.platines) if (q.lecture) n++; maxEnsemble = Math.max(maxEnsemble, n);
+            }
+            verifier(r4.couchesEffectives() == 4 && maxEnsemble == 4, "ABCD : l'IA superpose jusqu'à 4 platines en même temps (max " + maxEnsemble + ")");
+
+            // Refaire une mélodie
+            ReseauMelodie pre = ReseauMelodie.depuisOnnx(Files.readAllBytes(Paths.get(System.getProperty("pupdj.racine", System.getProperty("user.dir")), "app/src/main/assets/melodie-preapprise.onnx")));
+            int[] orig = Arrays.copyOf(longue, 256);
+            int[] fidele = Remake.refaire(pre, orig, 1, 0.8, 9, true, 11), libre = Remake.refaire(pre, orig, 0, 1.0, 9, true, 11);
+            boolean rythme = true, gamme8 = true; int proches = 0, notes = 0, differentes = 0;
+            for (int q = 0; q < orig.length; q++) {
+                boolean no = orig[q] >= Melodie.PREMIERE_NOTE;
+                if (no != (fidele[q] >= Melodie.PREMIERE_NOTE) || no != (libre[q] >= Melodie.PREMIERE_NOTE)) rythme = false;
+                if (no) { notes++; if (Math.abs(fidele[q] - orig[q]) <= 2) proches++; if (libre[q] != orig[q]) differentes++;
+                    for (int x8 : new int[]{fidele[q], libre[q]}) { int pc8 = ((Melodie.midiDuJeton(x8) - 9) % 12 + 12) % 12; if (pc8 == 1 || pc8 == 4 || pc8 == 6 || pc8 == 9 || pc8 == 11) gamme8 = false; } }
+            }
+            verifier(rythme && gamme8 && notes > 0 && proches >= notes * 0.7 && differentes > 0,
+                    String.format("remake : rythme gardé, notes dans la gamme, fidèle = proche (%d/%d), libre = différent (%d)", proches, notes, differentes));
+
+            // LABO : l'IA compose un morceau à partir d'une mélodie existante
+            long t08 = System.nanoTime();
+            Compositeur.Partition pa = Compositeur.composer(pre, longue, 128, 9, true, Compositeur.Genre.TECHNO, 64, 0.5, 42);
+            Compositeur.Partition pb = Compositeur.composer(pre, longue, 128, 9, true, Compositeur.Genre.TECHNO, 64, 0.5, 42);
+            Piste morceau = RenduMorceau.rendre(pa, "labo", null);
+            double ms = (System.nanoTime() - t08) / 1e6;
+            short[] pcm8 = morceau.pcm; int crete = 0; double somme8 = 0;
+            for (short v : pcm8) { crete = Math.max(crete, Math.abs(v)); somme8 += (double) v * v; }
+            double rms8 = Math.sqrt(somme8 / pcm8.length) / 32768;
+            String plan = pa.plan();
+            int notesLead = 0; for (int x8 : pa.lead) if (x8 >= Melodie.PREMIERE_NOTE) notesLead++;
+            verifier(pa.mesures() == 64 && plan.contains("drop") && plan.contains("montée") && plan.startsWith("intro") && notesLead > 50 && Arrays.equals(pa.lead, pb.lead),
+                    "labo : morceau arrangé (" + plan + "), " + notesLead + " notes de lead, même graine = même morceau");
+            double secondes = pcm8.length / 2.0 / 44100;
+            verifier(secondes > 115 && secondes < 125 && crete < 32767 && rms8 > 0.05 && rms8 < 0.6,
+                    String.format("labo : rendu %.0f s, crête %d, niveau RMS %.2f, calculé en %.0f ms", secondes, crete, rms8, ms));
+            byte[] wav = new byte[pcm8.length * 2]; java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm8);
+            Files.write(sortie.resolve("labo.wav"), concat(Enregistreur.entete(wav.length), wav));
+        }
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);
     }
+    static byte[] concat(byte[] a, byte[] b) { byte[] c = Arrays.copyOf(a, a.length + b.length); System.arraycopy(b, 0, c, a.length, b.length); return c; }
 }

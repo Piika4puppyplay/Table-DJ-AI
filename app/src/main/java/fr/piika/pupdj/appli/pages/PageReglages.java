@@ -36,6 +36,32 @@ public final class PageReglages implements Page {
         HorizontalScrollView hp = new HorizontalScrollView(a); hp.addView(p2); c.addView(hp);
         c.addView(Outils.texte(a, L.t("Platines ensemble : combien de morceaux peuvent jouer en même temps (superpositions seulement si les tonalités et les tempos vont ensemble). Audace : 0 = sage, 1 = très créatif. Part jouée min. : avant une sortie en plein morceau."), Neon.GRIS, 11));
 
+        c.addView(Outils.titre(a, "⏱ " + L.t("DURÉES DES FONDUS ET ENCHAÎNEMENTS"), Neon.CYAN));
+        var tb = a.moteur.table;
+        LinearLayout du = Outils.ligne(a);
+        du.addView(duree(a, L.t("Fondu d'entrée"), new int[]{2, 4, 8, 16, 32, 64}, (int) tb.fonduEntree, v -> { tb.fonduEntree = v; pil.sauverReglages(); }));
+        du.addView(duree(a, L.t("Fondu de sortie"), new int[]{2, 4, 8, 16, 32, 64}, (int) tb.fonduSortie, v -> { tb.fonduSortie = v; pil.sauverReglages(); }));
+        fr.piika.pupdj.coeur.platine.Enchaineur.Style[] sts = fr.piika.pupdj.coeur.platine.Enchaineur.Style.values();
+        String[] noms = {L.t("Agressif"), L.t("Normal"), L.t("Superposition")};
+        for (int k = 0; k < sts.length; k++) {
+            var st = sts[k]; java.util.List<Integer> choix = new java.util.ArrayList<>();
+            for (int v : new int[]{1, 2, 4, 8, 16, 32, 64, 128}) if (v >= st.min && v <= st.max) choix.add(v);
+            int[] ch = new int[choix.size()]; for (int i = 0; i < ch.length; i++) ch[i] = choix.get(i);
+            du.addView(duree(a, noms[k], ch, st.temps, v -> { st.regler(v); pil.sauverReglages(); }));
+        }
+        HorizontalScrollView hd = new HorizontalScrollView(a); hd.addView(du); c.addView(hd);
+        LinearLayout du2 = Outils.ligne(a);
+        du2.addView(bascule(a, L.t("Enchaînements au crossfader (A/B)"), tb.enchaineur.auCrossfader, v -> { tb.enchaineur.auCrossfader = v; pil.sauverReglages(); }));
+        c.addView(du2);
+        c.addView(Outils.texte(a, L.t("En temps (un temps = une pulsation : 16 temps ≈ 7,5 s à 128 BPM). Fondu d'entrée et de sortie : boutons Fondu des platines et superpositions de l'IA. Agressif, normal, superposition : la longueur de chaque enchaînement, à la main comme pour l'IA. Au crossfader : si les deux platines sont en A et en B, le crossfader bouge tout seul pendant l'enchaînement."), Neon.GRIS, 11));
+
+        c.addView(Outils.titre(a, "🧪 " + L.t("FONCTIONS"), Neon.JAUNE));
+        LinearLayout fo = Outils.ligne(a);
+        fo.addView(bascule(a, L.t("Refaire une mélodie"), Session.remake(a), v -> { Session.remake(a, v); a.construire(); }));
+        fo.addView(bascule(a, L.t("Onglet LABO (expérimental)"), Session.labo(a), v -> { Session.labo(a, v); a.construire(); }));
+        c.addView(fo);
+        c.addView(Outils.texte(a, L.t("Coupe ce dont tu ne te sers pas : le bouton et l'onglet disparaissent, rien d'autre ne change."), Neon.GRIS, 11));
+
         c.addView(Outils.titre(a, L.t("AFFICHAGE"), Neon.ROSE));
         LinearLayout af = Outils.ligne(a);
         af.addView(bascule(a, L.t("Thème avancé"), Theme.avance(), v -> { Theme.avance(a, v); a.construire(); }));
@@ -87,6 +113,15 @@ public final class PageReglages implements Page {
     }
 
     interface SurBool { void v(boolean b); }
+    interface SurInt { void v(int x); }
+    /** Bouton qui affiche une durée et propose la liste des valeurs permises (pas de glissement : rien ne bouge par erreur). */
+    private static BoutonNeon duree(MainActivity a, String nom, int[] choix, int depart, SurInt s) {
+        BoutonNeon b = new BoutonNeon(a, nom + "\n" + depart + " " + L.t("temps"), Neon.CYAN);
+        String[] t = new String[choix.length]; for (int i = 0; i < choix.length; i++) t[i] = choix[i] + " " + L.t("temps");
+        b.action(() -> a.choisir(nom, t, i -> { s.v(choix[i]); b.texte(nom + "\n" + choix[i] + " " + L.t("temps")); }));
+        return b;
+    }
+
     private static BoutonNeon bascule(MainActivity a, String nom, boolean depart, SurBool s) {
         BoutonNeon b = new BoutonNeon(a, nom, Neon.VERT); b.allume(depart);
         b.action(() -> { boolean n = !b.allume(); b.allume(n); s.v(n); });

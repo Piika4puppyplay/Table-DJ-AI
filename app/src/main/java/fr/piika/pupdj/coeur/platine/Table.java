@@ -18,6 +18,8 @@ public final class Table {
     public final Enchaineur enchaineur = new Enchaineur(this);
     public volatile double crossfader = 0;      // -1 = A, 1 = B
     public volatile boolean courbeCoupe;        // false = douce, true = coupe nette (scratch)
+    /** Durée des fondus d'entrée et de sortie (en temps), pour les boutons Fondu et pour l'IA. */
+    public volatile double fonduEntree = 16, fonduSortie = 16;
     public volatile double volumeGeneral = 0.9;
     public volatile float niveauG, niveauD;
     public final Automate automate = new Automate();

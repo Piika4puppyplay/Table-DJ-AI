@@ -22,6 +22,7 @@ public final class PageIA implements Page {
     private final MainActivity a; private final View vue; private final TextView etat, etatMix; private TextView etatAuto;
     private volatile String travail = ""; private volatile boolean arreter;
     private int mesures = 4; private double temperature = 0.9; private boolean dansLaTonalite = true, grosseCaisse = true;
+    private int fidelite = 1;
     private volatile int[] derniereIdee; private volatile double bpmIdee = 128;
 
     public PageIA(MainActivity a) {
@@ -58,6 +59,18 @@ public final class PageIA implements Page {
         c.addView(defile(l2));
         // Le bouton rotatif reste hors de la rangée qui défile sur le côté (sinon les deux gestes se gênent).
         LinearLayout lt = Outils.ligne(a); lt.addView(temp, new LinearLayout.LayoutParams(Neon.dpi(a, 90), -2)); c.addView(lt);
+
+        if (fr.piika.pupdj.appli.Session.remake(a)) {
+            c.addView(Outils.titre(a, L.t("REFAIRE UNE MÉLODIE"), Neon.ROSE));
+            LinearLayout lr = Outils.ligne(a);
+            String[] nf = {L.t("Très proche"), L.t("Variation"), L.t("Libre")};
+            BoutonNeon bf = new BoutonNeon(a, L.t("Fidélité :") + " " + nf[fidelite], Neon.ROSE);
+            bf.action(() -> { fidelite = (fidelite + 1) % 3; bf.texte(L.t("Fidélité :") + " " + nf[fidelite]); });
+            lr.addView(bf);
+            lr.addView(new BoutonNeon(a, L.t("REFAIRE ▶ platine"), Neon.VERT).action(this::refaire));
+            c.addView(defile(lr));
+            c.addView(Outils.texte(a, L.t("L'IA écoute la mélodie d'un morceau chargé (le passage le plus chantant), garde son rythme et la rejoue à sa façon dans la même tonalité, avec son propre son. Très proche : presque les mêmes notes. Libre : seulement le rythme. Exportable en MIDI comme une idée inventée."), Neon.GRIS, 11));
+        }
 
         c.addView(Outils.titre(a, L.t("MODÈLE (format ONNX standard)"), Neon.VIOLET));
         LinearLayout l3 = Outils.ligne(a);
@@ -177,9 +190,43 @@ public final class PageIA implements Page {
     }
 
     /** Camelot → tonique (do = 0). */
-    private static int toniqueDe(int camelot, boolean mineur) {
-        int[] maj = {8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1}, mn = {5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10};
-        int[] t = mineur ? mn : maj; for (int i = 0; i < 12; i++) if (t[i] == camelot) return i; return -1;
+    private static int toniqueDe(int camelot, boolean mineur) { return fr.piika.pupdj.coeur.analyse.Tonalite.tonique(camelot, mineur); }
+
+    /** Refaire une mélodie : platine d'origine → l'IA la rejoue à sa façon → platine de destination. */
+    private void refaire() {
+        if (occupe()) return;
+        a.choisir(L.t("Refaire la mélodie de…"), nomsPlatines(false), i -> {
+            Piste src = a.moteur.table.platines[i].piste;
+            if (src == null) { a.message(L.t("Cette platine est vide.")); return; }
+            if (src.bpm <= 0) { a.message(L.t("Tempo inconnu : impossible de caler la mélodie sur la grille.")); return; }
+            a.choisir(L.t("Charger la mélodie refaite sur…"), nomsPlatines(true), k -> {
+                Platine pl = a.moteur.table.platines[k];
+                if (pl.lecture) { a.message(L.t("Mets la platine en pause avant de changer de morceau.")); return; }
+                double f = fidelite == 0 ? 0.9 : fidelite == 1 ? 0.6 : 0.15;
+                int ton = src.tonaliteCamelot > 0 ? toniqueDe(src.tonaliteCamelot, src.mineur) : -1;
+                travail = L.t("Écoute de la mélodie…");
+                a.moteur.ia.execute(() -> {
+                    try {
+                        int[] j = Melodie.jetons(src.mono(), Piste.FE, src.bpm, src.premierTemps);
+                        if (!Melodie.utile(j)) { a.surUi(() -> a.message(L.t("Aucune mélodie claire trouvée dans ce morceau (trop de sons mélangés)."))); return; }
+                        travail = L.t("L'IA refait la mélodie…");
+                        int[] passage = Remake.meilleurPassage(j, Math.max(4, mesures) * 16);
+                        int[] r = Remake.refaire(a.moteur.melodie, passage, f, temperature, ton, src.mineur, System.nanoTime());
+                        derniereIdee = r; bpmIdee = src.bpm;
+                        Piste p = Synthe.rendre(r, src.bpm, grosseCaisse, L.t("Remake IA") + " · " + src.titre);
+                        p.tonaliteCamelot = src.tonaliteCamelot; p.mineur = src.mineur; p.tonalite = src.tonalite;
+                        pl.piste = p; pl.sauter(0); pl.repere = 0; pl.pointEntree = -1; pl.pointSortie = -1; pl.boucle = false;
+                        a.surUi(() -> a.message(L.t("Mélodie refaite et chargée : lance-la, ou SYNC pour la caler sur le mix.")));
+                    } finally { travail = ""; }
+                });
+            });
+        });
+    }
+
+    private String[] nomsPlatines(boolean etat) {
+        String[] n = new String[4];
+        for (int i = 0; i < 4; i++) { Platine p = a.moteur.table.platines[i]; n[i] = L.t("Platine") + " " + (i + 1) + (etat ? (p.lecture ? " (" + L.t("joue") + ")" : "") : (p.piste == null ? " — " + L.t("vide") : " — " + p.piste.titre)); }
+        return n;
     }
 
     private void exporterMidi() {

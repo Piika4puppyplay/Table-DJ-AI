@@ -71,4 +71,10 @@ public final class Tonalite {
         for (int i = 0; i < 12; i++) { n += (a[i] - ma) * (b[i] - mb); da += (a[i] - ma) * (a[i] - ma); db += (b[i] - mb) * (b[i] - mb); }
         return da > 0 && db > 0 ? n / Math.sqrt(da * db) : 0;
     }
+
+    /** Camelot → tonique (do = 0), ou -1 si inconnue. */
+    public static int tonique(int camelot, boolean mineur) {
+        int[] maj = {8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1}, mn = {5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10};
+        int[] t = mineur ? mn : maj; for (int i = 0; i < 12; i++) if (t[i] == camelot) return i; return -1;
+    }
 }

@@ -44,12 +44,22 @@ public final class PiloteAuto {
         r.couchesMax = p.getInt("couches", 3); r.audace = p.getFloat("audace", 0.5f); r.superpositions = p.getBoolean("superpositions", true);
         r.coupesEnPleinMorceau = p.getBoolean("coupes", true); r.pausesReprises = p.getBoolean("pauses", true); r.effetsAuto = p.getBoolean("effets", true);
         r.laisserJouer = p.getBoolean("laisser", false); r.partMinimale = p.getFloat("part", 0.6f); r.padsIA = p.getBoolean("pads", true);
+        r.modePlatines = p.getInt("mode", 0); r.styleImpose = p.getInt("style", -1);
+        Table t = m.table; t.fonduEntree = p.getFloat("fonduE", 16); t.fonduSortie = p.getFloat("fonduS", 16);
+        t.enchaineur.auCrossfader = p.getBoolean("xfader", true);
+        for (Enchaineur.Style st : Enchaineur.Style.values()) st.regler(p.getInt("duree-" + st.name(), st.tempsDefaut));
     }
     public void sauverReglages() {
         var r = reglages;
         pr().edit().putInt("couches", r.couchesMax).putFloat("audace", (float) r.audace).putBoolean("superpositions", r.superpositions)
                 .putBoolean("coupes", r.coupesEnPleinMorceau).putBoolean("pauses", r.pausesReprises).putBoolean("effets", r.effetsAuto)
-                .putBoolean("laisser", r.laisserJouer).putFloat("part", (float) r.partMinimale).putBoolean("pads", r.padsIA).apply();
+                .putBoolean("laisser", r.laisserJouer).putFloat("part", (float) r.partMinimale).putBoolean("pads", r.padsIA)
+                .apply();
+        Table t = m.table; var e = pr().edit();
+        e.putInt("mode", r.modePlatines).putInt("style", r.styleImpose).putFloat("fonduE", (float) t.fonduEntree).putFloat("fonduS", (float) t.fonduSortie)
+                .putBoolean("xfader", t.enchaineur.auCrossfader);
+        for (Enchaineur.Style st : Enchaineur.Style.values()) e.putInt("duree-" + st.name(), st.temps);
+        e.apply();
     }
 
     private boolean jamAvant;
@@ -100,7 +110,7 @@ public final class PiloteAuto {
             if (creatif.derniereAction.startsWith("superposition") && couche != null && couche.piste != null) joues.add(couche.piste.source);
             if (!creatif.derniereAction.isEmpty()) { m.journal.info(L.t("Pilote auto"), creatif.derniereAction); creatif.derniereAction = ""; }
             // Préparer un morceau pour superposer, sur une platine libre en plus de la suivante
-            if (reglages.superpositions && reglages.couchesMax >= 2 && couche == null && chargementCouche < 0 && chargementVers < 0) {
+            if (reglages.superpositions && reglages.couchesEffectives() >= 2 && couche == null && chargementCouche < 0 && chargementVers < 0) {
                 Platine libre = platineLibre(joue, suivante(joue));
                 if (libre != null && (libre.piste == null || joues.contains(libre.piste.source))) { chargementCouche = libre.numero - 1; chargerSuivant(chargementCouche, joue.piste); chargementVers = -1; }
             }
@@ -129,7 +139,8 @@ public final class PiloteAuto {
         }
         if (!arme) {
             int d = fr.piika.pupdj.coeur.analyse.Tonalite.distanceCamelot(pj.tonaliteCamelot, pj.mineur, ps.tonaliteCamelot, ps.mineur);
-            Enchaineur.Style st = m.memoire.meilleurStyle(joue.bpmJoue(), ps.bpm, d);
+            Enchaineur.Style st = reglages.styleImpose >= 0 && reglages.styleImpose < Enchaineur.Style.values().length
+                    ? Enchaineur.Style.values()[reglages.styleImpose] : m.memoire.meilleurStyle(joue.bpmJoue(), ps.bpm, d);
             double sortie = PiloteChoix.pointSortie(pj.trames, pj.premierTemps, pj.tramesParTemps(), joue.position(), st);
             // Sortie en plein morceau (si permis), sur une fin de phrase, après la part minimale réglée
             if (!reglages.laisserJouer && reglages.coupesEnPleinMorceau && hasard.nextDouble() < reglages.audace * 0.6) {
@@ -143,6 +154,13 @@ public final class PiloteAuto {
             if (reglages.coupesEnPleinMorceau && hasard.nextDouble() < reglages.audace * 0.5) {
                 double e = fr.piika.pupdj.coeur.analyse.Structure.entreeMilieu(ps, hasard); if (e > 0) suiv.pointEntree = e;
             }
+            // A/B et ABCD : la sortante est du côté où se trouve le crossfader, l'entrante de l'autre côté,
+            // et l'enchaînement se fait en bougeant le crossfader.
+            if (reglages.modePlatines != fr.piika.pupdj.coeur.ia.ReglagesPilote.LIBRE) {
+                Platine.Cote cj = t.crossfader > 0.05 ? Platine.Cote.B : Platine.Cote.A;
+                if (joue.cote != cj) joue.cote = cj;
+                suiv.cote = cj == Platine.Cote.A ? Platine.Cote.B : Platine.Cote.A;
+            }
             String refus = t.enchaineur.lancer(joue, suiv, st);
             if (refus != null) { m.journal.attention(L.t("Pilote auto"), L.t("Enchaînement refusé :") + " " + refus); return; }
             arme = true;
@@ -153,20 +171,32 @@ public final class PiloteAuto {
 
     /** La platine qui recevra le morceau suivant : libre, pas en geste, de préférence de l'autre côté. */
     private Platine suivante(Platine joue) {
-        Table t = m.table;
+        Table t = m.table; int mode = reglages.modePlatines;
+        if (mode == fr.piika.pupdj.coeur.ia.ReglagesPilote.AB) {
+            // A/B classique : seulement les platines 1 et 2, l'une après l'autre.
+            for (Platine p : new Platine[]{t.platines[0], t.platines[1]}) if (p != joue && libre(p)) return p;
+            return null;
+        }
+        if (mode == fr.piika.pupdj.coeur.ia.ReglagesPilote.ABCD) {
+            // Les 4 platines à tour de rôle : 1 → 2 → 3 → 4 → 1…
+            for (int k = 1; k < 4; k++) { Platine p = t.platines[(joue.numero - 1 + k) % 4]; if (libre(p)) return p; }
+            return null;
+        }
         for (Platine p : t.platines) if (p != joue && !p.lecture && !t.automate.occupe(p) && p.numero - 1 != chargementCouche && p.cote != joue.cote && p.cote != Platine.Cote.AUCUN) return p;
         for (Platine p : t.platines) if (p != joue && !p.lecture && !t.automate.occupe(p) && p.numero - 1 != chargementCouche) return p;
         return null;
     }
+    private boolean libre(Platine p) { return !p.lecture && !m.table.automate.occupe(p) && p.numero - 1 != chargementCouche; }
+    private boolean pourCouches(Platine p) { return reglages.modePlatines != fr.piika.pupdj.coeur.ia.ReglagesPilote.AB || p.numero > 2; }
     private Platine platineLibre(Platine joue, Platine suiv) {
-        for (Platine p : m.table.platines) if (p != joue && p != suiv && !p.lecture && !m.table.automate.occupe(p)) return p;
+        for (Platine p : m.table.platines) if (p != joue && p != suiv && pourCouches(p) && !p.lecture && !m.table.automate.occupe(p)) return p;
         return null;
     }
     /** Une platine libre (autre que la suivante) avec un morceau neuf prêt à superposer. */
     private Platine coucheCandidate(Platine joue) {
         Platine suiv = suivante(joue);
         for (Platine p : m.table.platines)
-            if (p != joue && p != suiv && !p.lecture && p.piste != null && !joues.contains(p.piste.source) && m.etatChargement[p.numero - 1] == null && !m.table.automate.occupe(p)) return p;
+            if (p != joue && p != suiv && pourCouches(p) && !p.lecture && p.piste != null && !joues.contains(p.piste.source) && m.etatChargement[p.numero - 1] == null && !m.table.automate.occupe(p)) return p;
         return null;
     }
 

@@ -55,11 +55,11 @@ final class BlocPlatine {
             LinearLayout g = Outils.ligne(a);
             g.addView(new BoutonNeon(a, L.t("Fondu") + " ↗", coul).action(() -> {
                 var t = a.moteur.table; if (pl.piste == null || pl.lecture) return;
-                t.automate.fonduEntree(t, pl, t.horloge, 8, pl.position(), false);
+                t.automate.fonduEntree(t, pl, t.horloge, t.fonduEntree, pl.position(), false);
             }));
             g.addView(new BoutonNeon(a, L.t("Fondu") + " ↘", coul).action(() -> {
                 var t = a.moteur.table; if (pl.piste == null || !pl.lecture) return;
-                t.automate.fonduSortie(pl, t.horloge, 8, false);
+                t.automate.fonduSortie(pl, t.horloge, t.fonduSortie, false);
             }));
             g.addView(new BoutonNeon(a, "BRAKE", Neon.ROUGE).action(() -> pl.coup(Platine.Coup.FREIN)));
             g.addView(new BoutonNeon(a, "SPINBACK", Neon.ROUGE).action(() -> pl.coup(Platine.Coup.RETOUR)));

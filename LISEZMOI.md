@@ -7,7 +7,7 @@ Java sans AndroidX, aucune permission Internet, aucune permission de stockage.
 - `coeur/dsp` : filtres et effets (égaliseur 3 et 10 bandes, filtre DJ, écho, phaser, flanger, tonalité, limiteur, stéréo).
 - `coeur/platine` : piste, platine, table de mixage 4 voies, enchaîneur automatique, launchpad, enregistreur WAV.
 - `coeur/analyse` : tempo (BPM + 1er temps), tonalité (Camelot), mélodie (YIN), MIDI.
-- `coeur/ia` : IA mélodie (réseau de neurones, apprentissage sur le téléphone), mémoire de mix, export/import ONNX, amorçage théorique, synthé, corpus.
+- `coeur/ia` : IA mélodie (réseau de neurones, apprentissage sur le téléphone), mémoire de mix, export/import ONNX, amorçage théorique, synthé, corpus, pilote créatif, juge des enchaînements, remake de mélodie (`Remake`), compositeur du LABO (`Compositeur` + `RenduMorceau`, sons 100 % synthétiques).
 - `coeur/langue` : langues ajoutées par fichier `.puplang`.
 - `appli` : tout ce qui touche Android (son, fichiers, écrans). Le cœur ne dépend pas d'Android → portable sous PuppyOS.
 
