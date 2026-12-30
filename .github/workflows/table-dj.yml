@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# Un seul build à la fois : un nouvel envoi remplace celui qui attend.
+concurrency:
+  group: table-dj
+  cancel-in-progress: true
+
 jobs:
   apk:
     runs-on: ubuntu-latest

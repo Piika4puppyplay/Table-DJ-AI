@@ -92,7 +92,7 @@ public final class Moteur {
             AudioTrack.Builder b = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                     .setAudioFormat(new AudioFormat.Builder().setSampleRate(Piste.FE).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).build())
-                    .setBufferSizeInBytes(Math.max(min, Table.BLOC * 8 * 2)).setTransferMode(AudioTrack.MODE_STREAM);
+                    .setBufferSizeInBytes(Math.max(min * 2, Table.BLOC * 8 * 4)).setTransferMode(AudioTrack.MODE_STREAM);
             if (Build.VERSION.SDK_INT >= 26) b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
             AudioTrack piste;
             try { piste = b.build(); piste.play(); }
