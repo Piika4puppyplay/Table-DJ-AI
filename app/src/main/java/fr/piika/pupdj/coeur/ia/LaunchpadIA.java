@@ -55,6 +55,17 @@ public final class LaunchpadIA {
 
     public boolean saitQuelqueChose() { return mesuresEcoutees >= 2; }
 
+    /**
+     * Pré-apprentissage (quand elle ne t'a encore jamais entendu) : un style de base de DJ,
+     * des touches légères juste avant le premier temps (pas 15) et sur le contretemps (pas 7)
+     * pour les pads qui ont un son. Tes avis (kiffé / erreur) le corrigent ensuite.
+     */
+    public synchronized void amorcer(boolean[] avecSon) {
+        if (saitQuelqueChose()) return;
+        java.util.Arrays.fill(frappes, 0); mesuresEcoutees = 2;
+        for (int p = 0; p < PADS; p++) if (avecSon[p]) { frappes[14 * PADS + p] = 0.6f; frappes[6 * PADS + p] = 0.3f; }
+    }
+
     public synchronized void oublier() { java.util.Arrays.fill(frappes, 0); mesuresEcoutees = 0; derniereMesure = Long.MIN_VALUE; }
 
     public synchronized byte[] versOnnx() {

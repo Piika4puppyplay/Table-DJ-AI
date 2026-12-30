@@ -92,6 +92,13 @@ public final class Session {
     public static boolean labo(Context c) { return pr(c).getBoolean("labo", true); }
     public static void labo(Context c, boolean v) { pr(c).edit().putBoolean("labo", v).apply(); }
 
+    /** Onglet VOIX (découpeur et voix qui chante), se coupe comme le LABO. */
+    public static boolean voix(Context c) { return pr(c).getBoolean("voix", true); }
+    public static void voix(Context c, boolean v) { pr(c).edit().putBoolean("voix", v).apply(); }
+    /** Moments clés trouvés seuls (Début, Break, Montée, Drop) sur les 4 boutons ♥ de chaque platine. */
+    public static boolean momentsAuto(Context c) { return pr(c).getBoolean("momentsAuto", true); }
+    public static void momentsAuto(Context c, boolean v) { pr(c).edit().putBoolean("momentsAuto", v).apply(); }
+
     public static String langue(Context c) { return pr(c).getString("langue", ""); }
     public static void langue(Context c, String fichier) { pr(c).edit().putString("langue", fichier).apply(); }
 }

@@ -33,6 +33,8 @@ public final class PageReglages implements Page {
         p2.addView(bascule(a, L.t("Effets de sortie"), r.effetsAuto, v -> { r.effetsAuto = v; pil.sauverReglages(); }));
         p2.addView(bascule(a, L.t("Laisser jouer jusqu'au bout"), r.laisserJouer, v -> { r.laisserJouer = v; pil.sauverReglages(); }));
         p2.addView(bascule(a, L.t("Pads joués par l'IA"), r.padsIA, v -> { r.padsIA = v; pil.sauverReglages(); }));
+        p2.addView(duree(a, L.t("Avis sur ses pads, au plus toutes les"), new int[]{15, 30, 45, 90, 180}, a.moteur.avis.intervallePads, v -> {
+            a.moteur.avis.intervallePads = v; a.getSharedPreferences("pilote", android.content.Context.MODE_PRIVATE).edit().putInt("avisPads", v).apply(); }, " s"));
         HorizontalScrollView hp = new HorizontalScrollView(a); hp.addView(p2); c.addView(hp);
         LinearLayout p3 = Outils.ligne(a);
         p3.addView(bascule(a, L.t("Courbe d'énergie du set"), r.courbeActive, v -> { r.courbeActive = v; pil.sauverReglages(); }));
@@ -41,6 +43,14 @@ public final class PageReglages implements Page {
         p3.addView(bascule(a, L.t("Drops calés"), r.calerSurDrops, v -> { r.calerSurDrops = v; pil.sauverReglages(); }));
         p3.addView(bascule(a, L.t("Montées avant le drop"), r.monteesAuto, v -> { r.monteesAuto = v; pil.sauverReglages(); }));
         HorizontalScrollView hp3 = new HorizontalScrollView(a); hp3.addView(p3); c.addView(hp3);
+        c.addView(Outils.titre(a, "✋ " + L.t("CE QUE L'IA A LE DROIT DE FAIRE"), Neon.ROSE));
+        LinearLayout p4 = Outils.ligne(a);
+        p4.addView(bascule(a, L.t("Boucles de secours"), r.boucles, v -> { r.boucles = v; pil.sauverReglages(); }));
+        p4.addView(bascule(a, L.t("Rouleaux de boucles"), r.rouleaux, v -> { r.rouleaux = v; pil.sauverReglages(); }));
+        p4.addView(bascule(a, L.t("Rappels (rewind)"), r.rappels, v -> { r.rappels = v; pil.sauverReglages(); }));
+        p4.addView(bascule(a, L.t("Entrer sur un moment clé"), r.entreesMoments, v -> { r.entreesMoments = v; pil.sauverReglages(); }));
+        HorizontalScrollView hp4 = new HorizontalScrollView(a); hp4.addView(p4); c.addView(hp4);
+        c.addView(Outils.texte(a, L.t("Chaque geste se coupe, même si l'IA le fait bien : un geste coupé, elle ne le fait plus jamais. Les autres gestes (superpositions, coupures, effets, pads, tempo qui monte, drops) se coupent juste au-dessus. Boucle de secours : si la suite n'est pas prête, elle boucle les 4 dernières mesures, la musique ne s'arrête jamais. Rouleau : la boucle se resserre 4, 2, 1, ½ temps puis relâche sur le temps. Rappel : juste après un drop, elle rembobine et relance depuis la montée. Moment clé : elle choisit d'entrer au début, sur le break, juste avant le drop ou directement sur le drop. Chaque geste est jugé (par elle, puis par toi) : ce qui rate devient rare."), Neon.GRIS, 11));
         c.addView(Outils.texte(a, L.t("Courbe d'énergie : échauffement (20 %), montée (40 %), pic (25 %), fin (15 %) ; le tempo monte doucement (0,6 BPM par minute au plus, toutes les platines ensemble) et l'IA préfère les morceaux proches du tempo visé. Drops calés : l'IA entre dans le morceau suivant juste ce qu'il faut avant son drop pour qu'il tombe à la fin de l'enchaînement. Montées : souffle, roulement de caisse claire qui accélère et impact sur le drop."), Neon.GRIS, 11));
         c.addView(Outils.texte(a, L.t("Platines ensemble : combien de morceaux peuvent jouer en même temps (superpositions seulement si les tonalités et les tempos vont ensemble). Audace : 0 = sage, 1 = très créatif. Part jouée min. : avant une sortie en plein morceau."), Neon.GRIS, 11));
 
@@ -67,6 +77,8 @@ public final class PageReglages implements Page {
         LinearLayout fo = Outils.ligne(a);
         fo.addView(bascule(a, L.t("Refaire une mélodie"), Session.remake(a), v -> { Session.remake(a, v); a.construire(); }));
         fo.addView(bascule(a, L.t("Onglet LABO (expérimental)"), Session.labo(a), v -> { Session.labo(a, v); a.construire(); }));
+        fo.addView(bascule(a, L.t("Onglet VOIX (découpe, chant)"), Session.voix(a), v -> { Session.voix(a, v); a.construire(); }));
+        fo.addView(bascule(a, L.t("Moments clés trouvés seuls"), Session.momentsAuto(a), v -> Session.momentsAuto(a, v)));
         c.addView(fo);
         c.addView(Outils.texte(a, L.t("Coupe ce dont tu ne te sers pas : le bouton et l'onglet disparaissent, rien d'autre ne change."), Neon.GRIS, 11));
 

@@ -13,7 +13,7 @@ import java.util.Locale;
 public final class Commandes {
     public enum Action { ENERGIE_PLUS, ENERGIE_MOINS, BREAK, TEMPO_PLUS, TEMPO_MOINS, SUIVANT, PAUSE, REPRENDRE, LANCER_SET, ARRETER_SET,
         MODE_LIBRE, MODE_AB, MODE_ABCD, STYLE_NORMAL, STYLE_AGRESSIF, STYLE_SUPERPOSITION, STYLE_IA,
-        LUMIERES_ON, LUMIERES_OFF, STROBO_ON, STROBO_OFF, POURQUOI, AIDE, INCONNU }
+        LUMIERES_ON, LUMIERES_OFF, STROBO_ON, STROBO_OFF, POURQUOI, AIDE, BOUCLE, SORTIR_BOUCLE, ROULEAU, RAPPEL, INCONNU }
 
     public static final class Ordre {
         public final Action action; public final double valeur;
@@ -36,6 +36,9 @@ public final class Commandes {
         boolean non = a(t, " coupe ", " eteins ", " eteint ", " sans ", " arrete le strobo ", " stop strobo ", " desactive ", " off ");
         if (a(t, "pourquoi", "explique")) return new Ordre(Action.POURQUOI, 0);
         if (a(t, " aide ", "que sais tu", "tu sais faire", "commandes")) return new Ordre(Action.AIDE, 0);
+        if (a(t, "rappel", "rewind", "rembobine", "pull up", "reload")) return new Ordre(Action.RAPPEL, 0);
+        if (a(t, "rouleau", "loop roll", "roll")) return new Ordre(Action.ROULEAU, 0);
+        if (a(t, "boucle", " loop ")) return new Ordre(non || a(t, "sors", "sort ", "lache", "relache", "stop", "fini", "enleve") ? Action.SORTIR_BOUCLE : Action.BOUCLE, nb > 0 ? nb : 4);
         if (a(t, "strobo")) return new Ordre(non ? Action.STROBO_OFF : Action.STROBO_ON, 0);
         if (a(t, "lumiere", " lights ", " rgb ", "disco")) return new Ordre(non ? Action.LUMIERES_OFF : Action.LUMIERES_ON, 0);
         if (a(t, " abcd ", " a b c d ", "4 platines", "quatre platines", "toutes les platines")) return new Ordre(Action.MODE_ABCD, 0);
@@ -59,5 +62,5 @@ public final class Commandes {
         return new Ordre(Action.INCONNU, 0);
     }
 
-    public static final String AIDE_TEXTE = "Je comprends : « monte l'énergie », « calme le jeu », « fais un break », « plus vite » / « ralentis de 2 », « passe au suivant », « pause » / « reprends », « lance le set » / « arrête le set », « A/B », « 4 platines », « libre », « agressif », « superposition », « tu choisis le style », « lumières » / « coupe les lumières », « strobo » / « coupe le strobo », « pourquoi ce morceau ? ».";
+    public static final String AIDE_TEXTE = "Je comprends : « monte l'énergie », « calme le jeu », « fais un break », « plus vite » / « ralentis de 2 », « passe au suivant », « pause » / « reprends », « lance le set » / « arrête le set », « A/B », « 4 platines », « libre », « agressif », « superposition », « tu choisis le style », « lumières » / « coupe les lumières », « strobo » / « coupe le strobo », « boucle de 8 » / « sors de la boucle », « rouleau », « rappel », « pourquoi ce morceau ? ».";
 }

@@ -27,12 +27,13 @@ final class PopupAvis {
         p.setElevation(Neon.dp(a, 12)); p.setClickable(true);
         boolean pad_ = e.genre == CarnetAvis.Genre.PAD;
         TextView t = new TextView(a); t.setTextColor(Neon.TEXTE); t.setTextSize(14); t.setTypeface(Theme.corps());
-        t.setText(pad_ ? "🤖 " + L.t("J'ai lancé un pad toute seule :") + " " + e.titreA + "\n" + L.t("Tu as kiffé, ou c'était une erreur de le mettre ici ?")
+        boolean geste = e.genre == CarnetAvis.Genre.GESTE;
+        t.setText(geste ? "🤖 " + L.t("J'ai tenté un geste :") + " " + AvisIA.nomGeste(e.style) + "\n« " + e.titreA + " »\n" + L.t("C'était bien, ou une erreur ?") : pad_ ? "🤖 " + L.t("J'ai lancé un pad toute seule :") + " " + e.titreA + "\n" + L.t("Tu as kiffé, ou c'était une erreur de le mettre ici ?")
                 : "🤖 " + L.t("Je ne suis pas sûre de cet enchaînement :") + "\n« " + e.titreA + " » → « " + e.titreB + " »\n" + L.t("Ce que j'ai entendu :") + " " + e.raisons);
         p.addView(t);
         LinearLayout l = new LinearLayout(a); l.setGravity(Gravity.CENTER_VERTICAL);
         l.addView(new BoutonNeon(a, "😍 " + L.t("J'ai kiffé"), Neon.VERT).action(() -> { a.moteur.avis.repondre(e, true); cacher(); }), poids());
-        l.addView(new BoutonNeon(a, pad_ ? "✖ " + L.t("Erreur") : "👎 " + L.t("Pas terrible"), Neon.ROUGE).action(() -> { a.moteur.avis.repondre(e, false); cacher(); }), poids());
+        l.addView(new BoutonNeon(a, pad_ || geste ? "✖ " + L.t("Erreur") : "👎 " + L.t("Pas terrible"), Neon.ROUGE).action(() -> { a.moteur.avis.repondre(e, false); cacher(); }), poids());
         l.addView(new BoutonNeon(a, L.t("Plus tard"), Neon.GRIS).action(this::cacher));
         p.addView(l);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); int m = Neon.dpi(a, 10); lp.setMargins(m, m, m, m);

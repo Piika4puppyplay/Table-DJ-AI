@@ -11,7 +11,7 @@ import java.util.List;
  */
 public final class CarnetAvis {
     public enum Liste { A_ECOUTER, APPRIS_SEULE, TU_M_AS_APPRIS }
-    public enum Genre { ENCHAINEMENT, PAD }
+    public enum Genre { ENCHAINEMENT, PAD, GESTE }
 
     public static final class Entree {
         public long id, quand; public Genre genre = Genre.ENCHAINEMENT; public Liste liste = Liste.A_ECOUTER;

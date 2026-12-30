@@ -34,6 +34,8 @@ public final class Moteur {
     public final Table table = new Table();
     public volatile ReseauMelodie melodie;
     public volatile MemoireMix memoire;
+    /** Ce que l'IA a appris de ses gestes (boucles, rouleaux, rappels, entrées sur un moment clé). */
+    public final fr.piika.pupdj.coeur.ia.MemoireGestes gestes = new fr.piika.pupdj.coeur.ia.MemoireGestes();
     public volatile Corpus corpus;
     public final ApprentissageAuto auto;
     public final Journal journal = new Journal();
@@ -117,6 +119,10 @@ public final class Moteur {
         if (fichier("corpus.txt").exists()) {
             try (InputStream in = new FileInputStream(fichier("corpus.txt"))) { corpus = Corpus.lire(in); }
             catch (IOException e) { abime = true; journal.panne(L.t("IA mélodie"), L.t("Mélodies retenues illisibles :") + " " + e.getMessage()); }
+        }
+        if (fichier("gestes.txt").exists()) {
+            try { gestes.depuisTexte(new String(lire(fichier("gestes.txt")), "UTF-8")); }
+            catch (IOException e) { journal.attention(L.t("IA gestes"), L.t("Gestes appris illisibles : l'IA garde son pré-apprentissage.") + " " + e.getMessage()); }
         }
         if (abime && reparer) {
             for (File d : sauvegardes.liste()) {
@@ -214,6 +220,7 @@ public final class Moteur {
             ecrireSur(fichier("melodie.onnx"), melodie.versOnnx()); ecrireSur(fichier("memoire_mix.onnx"), memoire.versOnnx());
             ecrireSur(fichier("launchpad_ia.onnx"), table.launchpad.ia.versOnnx());
             ByteArrayOutputStream o = new ByteArrayOutputStream(); corpus.ecrire(o); ecrireSur(fichier("corpus.txt"), o.toByteArray());
+            ecrireSur(fichier("gestes.txt"), gestes.versTexte().getBytes("UTF-8"));
         } catch (IOException e) { journal.panne(L.t("IA"), L.t("Enregistrement des modèles impossible :") + " " + e.getMessage()); }
     }
 

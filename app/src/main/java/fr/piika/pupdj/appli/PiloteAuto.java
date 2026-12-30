@@ -1,5 +1,7 @@
 package fr.piika.pupdj.appli;
 
+import fr.piika.pupdj.coeur.ia.MemoireGestes;
+
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
@@ -46,6 +48,7 @@ public final class PiloteAuto {
         r.laisserJouer = p.getBoolean("laisser", false); r.partMinimale = p.getFloat("part", 0.6f); r.padsIA = p.getBoolean("pads", true);
         r.modePlatines = p.getInt("mode", 0); r.styleImpose = p.getInt("style", -1);
         r.courbeActive = p.getBoolean("courbe", true); r.courbe.minutes = p.getFloat("minutesSet", 60); r.courbe.hausse = p.getFloat("hausse", 8); r.calerSurDrops = p.getBoolean("drops", true); r.monteesAuto = p.getBoolean("montees", true);
+        r.boucles = p.getBoolean("boucles", true); r.rouleaux = p.getBoolean("rouleaux", true); r.rappels = p.getBoolean("rappels", true); r.entreesMoments = p.getBoolean("moments", true);
         Table t = m.table; t.fonduEntree = p.getFloat("fonduE", 16); t.fonduSortie = p.getFloat("fonduS", 16);
         t.enchaineur.auCrossfader = p.getBoolean("xfader", true);
         for (Enchaineur.Style st : Enchaineur.Style.values()) st.regler(p.getInt("duree-" + st.name(), st.tempsDefaut));
@@ -57,7 +60,8 @@ public final class PiloteAuto {
                 .putBoolean("laisser", r.laisserJouer).putFloat("part", (float) r.partMinimale).putBoolean("pads", r.padsIA)
                 .apply();
         Table t = m.table; var e = pr().edit();
-        e.putBoolean("courbe", r.courbeActive).putFloat("minutesSet", (float) r.courbe.minutes).putFloat("hausse", (float) r.courbe.hausse).putBoolean("drops", r.calerSurDrops).putBoolean("montees", r.monteesAuto);
+        e.putBoolean("courbe", r.courbeActive).putFloat("minutesSet", (float) r.courbe.minutes).putFloat("hausse", (float) r.courbe.hausse).putBoolean("drops", r.calerSurDrops).putBoolean("montees", r.monteesAuto)
+                .putBoolean("boucles", r.boucles).putBoolean("rouleaux", r.rouleaux).putBoolean("rappels", r.rappels).putBoolean("moments", r.entreesMoments);
         e.putInt("mode", r.modePlatines).putInt("style", r.styleImpose).putFloat("fonduE", (float) t.fonduEntree).putFloat("fonduS", (float) t.fonduSortie)
                 .putBoolean("xfader", t.enchaineur.auCrossfader);
         for (Enchaineur.Style st : Enchaineur.Style.values()) e.putInt("duree-" + st.name(), st.temps);
@@ -104,7 +108,7 @@ public final class PiloteAuto {
         if (enPause) { gelees.clear(); m.table.pilotageGele = false; enPause = false; m.table.launchpad.jamIA = jamPause; }
         actif = false; arme = false; if (m.table.enchaineur.actif()) m.table.enchaineur.annuler();
         m.table.launchpad.jamIA = jamAvant;
-        m.table.automate.annulerTout(); m.table.reference = null; principale = null; etat = "";
+        m.table.automate.annulerTout(); m.table.gestes.annulerTout(); m.table.reference = null; principale = null; etat = "";
         for (Platine p : m.table.platines) { if (p.gainAuto < 1 && p.lecture) p.gainAuto = 1; } m.journal.info(L.t("Pilote auto"), L.t("Arrêté : tu reprends la main.")); }
 
     void enchainementFini(Platine cible, boolean annule) {
@@ -128,6 +132,11 @@ public final class PiloteAuto {
     private void pas() {
         Table t = m.table;
         // Pads joués par l'IA pendant le set (seulement si elle a appris tes habitudes de pads).
+        if (reglages.padsIA && !t.launchpad.ia.saitQuelqueChose()) {
+            boolean[] avec = new boolean[t.launchpad.sons.length]; boolean un = false;
+            for (int i = 0; i < avec.length; i++) { avec[i] = t.launchpad.sons[i] != null && !t.launchpad.enBoucle[i]; un |= avec[i]; }
+            if (un) { t.launchpad.ia.amorcer(avec); m.journal.info(L.t("Pilote auto"), L.t("Pads : je commence avec un style de base, dis-moi ce que tu en penses.")); }
+        }
         boolean jam = reglages.padsIA && t.launchpad.ia.saitQuelqueChose();
         if (jam != t.launchpad.jamIA && (jam || !jamAvant)) t.launchpad.jamIA = jam;
         if (System.currentTimeMillis() - derniereLecture > 5 * 60_000 || bibliotheque.isEmpty()) lireBibliotheque();
@@ -140,7 +149,9 @@ public final class PiloteAuto {
         // Côté créatif (superpositions, coupures), à chaque mesure
         if (joue != null) {
             Platine couche = coucheCandidate(joue);
+            creatif.gestes = m.gestes;
             creatif.decider(t, joue, couche, reglages, hasard);
+            jugerGestes(t);
             if (creatif.derniereAction.startsWith("superposition") && couche != null && couche.piste != null) joues.add(couche.piste.source);
             if (!creatif.derniereAction.isEmpty()) { m.journal.info(L.t("Pilote auto"), creatif.derniereAction); creatif.derniereAction = ""; }
             // Préparer un morceau pour superposer, sur une platine libre en plus de la suivante
@@ -159,6 +170,7 @@ public final class PiloteAuto {
                 if (f != 1) for (Platine p : t.platines) if (p.lecture) p.tempo *= f;
             }
         }
+        filet(t, joue);
         if (t.enchaineur.actif()) { etat = t.enchaineur.etat() + (arme ? " · " + L.t("enchaînement prévu") : "") + phaseSet(); return; }
 
         if (joue == null) {
@@ -174,7 +186,7 @@ public final class PiloteAuto {
         Platine suiv = suivante(joue);
         if (suiv == null) { etat = L.t("Toutes les platines jouent : le pilote attend."); return; }
         Piste ps = suiv.piste;
-        if (ps == null || joues.contains(ps.source) || ps.source.startsWith("ia:")) { chargerSuivant(suiv.numero - 1, joue.piste); return; }
+        if (ps == null || (joues.contains(ps.source) && !ps.source.equals(relance)) || ps.source.startsWith("ia:")) { chargerSuivant(suiv.numero - 1, joue.piste); return; }
         Piste pj = joue.piste;
         if (pj.bpm <= 0 || ps.bpm <= 0) {
             // Sans tempo, pas d'enchaînement calé : on lance la suivante à la fin du morceau.
@@ -192,11 +204,17 @@ public final class PiloteAuto {
                 if (milieu > 0 && (sortie < 0 || milieu < sortie)) sortie = milieu;
             }
             if (presse) { sortie = joue.position() + 2 * pj.tramesParTemps(); presse = false; }
+            // Boucle de secours en cours : on la relâche et on enchaîne tout de suite (le morceau finit bientôt).
+            if (t.gestes.tenue(joue)) {
+                t.gestes.relacher(joue); sortie = joue.position() + 2 * pj.tramesParTemps();
+                double resteT = (pj.trames - sortie) / pj.tramesParTemps();
+                if (resteT < st.temps + 4) st = Enchaineur.Style.AGRESSIF;
+            }
             if (sortie < 0) st = Enchaineur.Style.AGRESSIF;
             joue.pointSortie = sortie >= 0 ? sortie : joue.position();
             suiv.pointEntree = ps.premierTemps;
-            // Entrée en plein morceau (si permis) : début d'une phrase énergique
-            if (reglages.coupesEnPleinMorceau && hasard.nextDouble() < reglages.audace * 0.5) {
+            // Entrée : en plein morceau (ancien comportement) ou, si permis, sur un moment clé choisi par l'IA.
+            if (!reglages.entreesMoments && reglages.coupesEnPleinMorceau && hasard.nextDouble() < reglages.audace * 0.5) {
                 double e = fr.piika.pupdj.coeur.analyse.Structure.entreeMilieu(ps, hasard); if (e > 0) suiv.pointEntree = e;
             }
             // A/B et ABCD : la sortante est du côté où se trouve le crossfader, l'entrante de l'autre côté,
@@ -207,19 +225,74 @@ public final class PiloteAuto {
                 suiv.cote = cj == Platine.Cote.A ? Platine.Cote.B : Platine.Cote.A;
             }
             // Drop calé : on entre juste ce qu'il faut avant le drop du suivant pour qu'il tombe à la fin du passage.
-            boolean surDrop = false;
-            if (reglages.calerSurDrops) {
+            // Avec les moments clés, l'IA choisit où entrer (début, break, montée vers le drop, drop direct) selon ce qu'elle a appris.
+            boolean surDrop = false; derniereEntree = null;
+            if (reglages.entreesMoments) {
+                double[] mo = creatif.moments(ps);
+                double avantDrop = reglages.calerSurDrops ? fr.piika.pupdj.coeur.analyse.Structure.entreeAvantDrop(ps, st.temps) : -1;
+                List<MemoireGestes.Geste> ok = new ArrayList<>(); ok.add(MemoireGestes.Geste.ENTREE_DEBUT);
+                if (mo[1] > 0 && reglages.coupesEnPleinMorceau) ok.add(MemoireGestes.Geste.ENTREE_BREAK);
+                if (avantDrop >= 0) ok.add(MemoireGestes.Geste.ENTREE_MONTEE);
+                if (mo[3] > 0 && reglages.coupesEnPleinMorceau && st != Enchaineur.Style.SUPERPOSITION) ok.add(MemoireGestes.Geste.ENTREE_DROP);
+                MemoireGestes.Geste g = m.gestes.choisir(ok.toArray(new MemoireGestes.Geste[0]), hasard);
+                derniereEntree = g;
+                switch (g) {
+                    case ENTREE_BREAK: suiv.pointEntree = mo[1]; break;
+                    case ENTREE_MONTEE: suiv.pointEntree = avantDrop; surDrop = true; break;
+                    case ENTREE_DROP: suiv.pointEntree = mo[3]; break;
+                    default: suiv.pointEntree = ps.premierTemps;
+                }
+            } else if (reglages.calerSurDrops) {
                 double e = fr.piika.pupdj.coeur.analyse.Structure.entreeAvantDrop(ps, st.temps);
                 if (e >= 0) { suiv.pointEntree = e; surDrop = true; }
             }
             t.enchaineur.monteeAuDrop = surDrop && reglages.monteesAuto;
             String refus = t.enchaineur.lancer(joue, suiv, st);
-            if (refus == null) pourquoi = raison(pj, ps, st, d, surDrop);
+            if (refus == null) pourquoi = raison(pj, ps, st, d, surDrop) + entreeDite();
             if (refus != null) { m.journal.attention(L.t("Pilote auto"), L.t("Enchaînement refusé :") + " " + refus); return; }
             arme = true;
             double reste = (joue.pointSortie - joue.position()) / joue.vitesse() / Piste.FE;
             m.journal.info(L.t("Pilote auto"), "→ « " + ps.titre + " » (" + st.name().toLowerCase(Locale.ROOT) + String.format(Locale.FRANCE, ", %.0f s)", reste));
         }
+    }
+
+    /** Comment l'IA est entrée dans le morceau suivant (appris de ses réussites et de tes avis). */
+    public volatile MemoireGestes.Geste derniereEntree;
+    private String entreeDite() {
+        MemoireGestes.Geste g = derniereEntree; if (g == null) return "";
+        switch (g) {
+            case ENTREE_BREAK: return " " + L.t("J'entre sur son break.");
+            case ENTREE_DROP: return " " + L.t("J'entre directement sur son drop.");
+            case ENTREE_MONTEE: return "";
+            default: return " " + L.t("J'entre depuis son début.");
+        }
+    }
+
+    /** Les gestes finis (boucles, rouleaux, rappels) : l'IA les juge seule et les range dans le carnet. */
+    private void jugerGestes(Table t) {
+        for (var g : creatif.aJuger) {
+            if (t.horloge < g.finHorloge && g.platine.piste == g.piste) continue;
+            creatif.aJuger.remove(g);
+            double q = fr.piika.pupdj.coeur.ia.PiloteCreatif.juger(g);
+            if (m.avis != null) m.avis.gesteDuPilote(g, q);
+        }
+    }
+
+    /**
+     * Musique jamais coupée : si le morceau finit bientôt et que rien n'est prêt pour la suite,
+     * l'IA boucle ses 4 dernières mesures (boucle de secours, chirurgicale) jusqu'à ce que la suite arrive.
+     */
+    private void filet(Table t, Platine joue) {
+        if (joue == null || !reglages.boucles || t.enchaineur.actif() || arme) return;
+        Piste pj = joue.piste; if (pj == null || pj.bpm <= 0 || t.gestes.occupe(joue)) return;
+        double resteT = (pj.trames - joue.position()) / pj.tramesParTemps();
+        if (resteT > 40 || resteT < 4) return;
+        double debut = Math.ceil(t.horloge / 4) * 4;
+        double[] an = t.gestes.maintenir(joue, debut, 16);
+        var g = new fr.piika.pupdj.coeur.ia.PiloteCreatif.GesteJoue();
+        g.geste = MemoireGestes.Geste.BOUCLE; g.platine = joue; g.piste = pj; g.position = joue.position(); g.ancre = an; g.longueur = 16; g.finHorloge = debut + 33;
+        creatif.aJuger.add(g);
+        m.journal.info(L.t("Pilote auto"), L.t("La suite n'est pas prête : je boucle les 4 dernières mesures, la musique ne s'arrête pas."));
     }
 
     private String phaseSet() {
@@ -269,6 +342,8 @@ public final class PiloteAuto {
         return null;
     }
 
+    /** Morceau rechargé exprès quand la liste est finie (permis même s'il a déjà été joué). */
+    private volatile String relance;
     private void chargerSuivant(int platine, Piste reference) {
         List<PiloteChoix.Candidat> l = new ArrayList<>();
         for (PiloteChoix.Candidat c : bibliotheque) if (!enPanne.contains(c.source)) {
@@ -279,7 +354,16 @@ public final class PiloteAuto {
         for (Platine p : m.table.platines) if (p.piste != null) exclus.add(p.piste.source);
         double vise = reglages.courbeActive && actif ? reglages.courbe.bpm(minutesDuSet()) : 0;
         PiloteChoix.Candidat c = PiloteChoix.suivant(m.memoire, reference == null ? 0 : reference.bpm, reference == null ? 0 : reference.tonaliteCamelot, reference != null && reference.mineur, l, exclus, hasard, vise);
-        if (c == null) { joues.clear(); etat = L.t("Tous les morceaux ont été joués : on recommence la liste."); return; }
+        if (c == null) {
+            // Liste finie : on repart pour un tour, sans attendre (seul le morceau qui joue est exclu, sauf s'il est le seul).
+            joues.clear(); exclus.clear();
+            for (Platine p : m.table.platines) if (p.piste != null && p.lecture) exclus.add(p.piste.source);
+            c = PiloteChoix.suivant(m.memoire, reference == null ? 0 : reference.bpm, reference == null ? 0 : reference.tonaliteCamelot, reference != null && reference.mineur, l, exclus, hasard, vise);
+            if (c == null) c = PiloteChoix.suivant(m.memoire, 0, 0, false, l, new HashSet<>(), hasard, 0);
+            if (c == null) { etat = L.t("Aucun morceau lisible dans tes dossiers."); return; }
+            m.journal.info(L.t("Pilote auto"), L.t("Tous les morceaux ont été joués : on recommence la liste, sans couper la musique."));
+            relance = c.source;
+        }
         chargementVers = platine;
         m.charger(platine, Uri.parse(c.source), 0, 0, 0, null);
     }

@@ -30,6 +30,8 @@ public final class Table {
     private boolean etaitGele; private double horlogeGel;
     public volatile float niveauG, niveauD;
     public final Automate automate = new Automate();
+    /** Boucles programmées (rouleaux de boucles, boucle de secours), calées sur l'horloge. */
+    public final GestesBoucle gestes = new GestesBoucle();
     /** Horloge de la table, en temps, calée sur la platine de référence (les temps tombent sur les entiers). */
     public volatile double horloge;
     /** Platine de référence imposée (pilote auto) ; null = la plus forte. */
@@ -56,6 +58,14 @@ public final class Table {
         double tps = meneuse == null ? Double.NaN : meneuse.tempsEcoules();
         if (!Double.isNaN(tps)) {
             if (meneuse != refPrecedente) { decalage = Math.round(horloge - tps); refPrecedente = meneuse; }
+            else if (dernierBpm > 0) {
+                // La meneuse a sauté (boucle, roll, rappel, moment clé) : l'horloge, elle, ne recule jamais.
+                double attendu = horloge + dernierBpm / 60.0 * n / Piste.FE;
+                if (Math.abs(tps + decalage - attendu) > 0.25) {
+                    double d = attendu - tps, q = Math.round(d * 4) / 4.0;
+                    decalage = Math.abs(d - q) < 0.03 ? q : d;
+                }
+            }
             horloge = tps + decalage;
             dernierBpm = meneuse.bpmJoue();
         } else {
@@ -65,11 +75,12 @@ public final class Table {
         }
         if (!gele) {
             // à la reprise, les gestes programmés suivent l'horloge des morceaux de l'IA (même phase qu'avant la pause)
-            if (etaitGele) { automate.decaler(horloge - horlogeGel); etaitGele = false; }
+            if (etaitGele) { automate.decaler(horloge - horlogeGel); gestes.decaler(horloge - horlogeGel); etaitGele = false; }
             automate.avancer(horloge);
         }
         launchpad.horloge(Double.isNaN(tps) ? Double.NaN : tps * 4);
         launchpad.mixer(l, r, n);
+        if (!gele) gestes.avancer(this);
         if (!gele) montee.mixer(l, r, n, horloge, dernierBpm > 0 ? dernierBpm / 60.0 / Piste.FE : 0);
         eq10.traiter(l, r, n);
         stereo.traiter(l, r, n);
@@ -125,10 +136,11 @@ public final class Table {
 
     /** La platine qui joue le plus fort : la référence du tempo général. */
     public Platine meneuse() {
-        Platine r = reference; if (r != null && r.lecture && r.piste != null) return r;
+        // une platine en plein coup (frein, spinback, rappel) ne donne jamais le tempo
+        Platine r = reference; if (r != null && r.lecture && r.piste != null && r.coupEnCours() == Platine.Coup.AUCUN) return r;
         Platine m = null; double best = -1;
         for (Platine p : platines) {
-            if (p.piste == null || !p.lecture) continue;
+            if (p.piste == null || !p.lecture || p.coupEnCours() != Platine.Coup.AUCUN) continue;
             double g = p.volume * p.gainAuto * gainCrossfader(p.cote, crossfader);
             if (g > best) { best = g; m = p; }
         }

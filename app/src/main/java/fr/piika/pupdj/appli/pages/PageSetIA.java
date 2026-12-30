@@ -137,10 +137,11 @@ public final class PageSetIA implements Page {
         boolean pad = e.genre == CarnetAvis.Genre.PAD;
         int col = e.avis == 1 ? Neon.VERT : e.avis == 0 ? Neon.ROUGE : Neon.JAUNE;
         LinearLayout p = Outils.panneau(a, col);
-        String titre = pad ? "🐾 " + e.titreA : "« " + e.titreA + " » → « " + e.titreB + " »";
+        boolean geste = e.genre == CarnetAvis.Genre.GESTE;
+        String titre = pad ? "🐾 " + e.titreA : geste ? "⟲ " + fr.piika.pupdj.appli.AvisIA.nomGeste(e.style) + " · « " + e.titreA + " »" : "« " + e.titreA + " » → « " + e.titreB + " »";
         p.addView(Outils.texte(a, titre, Neon.TEXTE, 13));
         String verdict = e.avis == 1 ? (e.liste == CarnetAvis.Liste.TU_M_AS_APPRIS ? L.t("tu as kiffé") : L.t("jugé réussi")) : e.avis == 0 ? (e.liste == CarnetAvis.Liste.TU_M_AS_APPRIS ? L.t("tu n'as pas aimé") : L.t("jugé raté")) : L.t("en attente de ton avis");
-        String det = f.format(new Date(e.quand)) + " · " + (pad ? "" : stylePropre(e.style) + " · ") + verdict + (e.raisons.isEmpty() ? "" : " · " + e.raisons);
+        String det = f.format(new Date(e.quand)) + " · " + (pad || geste ? "" : stylePropre(e.style) + " · ") + verdict + (e.raisons.isEmpty() ? "" : " · " + e.raisons);
         p.addView(Outils.texte(a, det, col, 11));
         LinearLayout b = Outils.ligne(a);
         if (!pad) b.addView(new BoutonNeon(a, "▶ " + L.t("Réécouter"), Neon.CYAN).action(() -> ecouter(e)));
@@ -182,7 +183,7 @@ public final class PageSetIA implements Page {
         CarnetAvis.Entree e = enEcoute; if (e == null) return;
         LinearLayout p = Outils.panneau(a, Neon.CYAN);
         p.addView(Outils.titre(a, "🎧 " + L.t("RÉÉCOUTE"), Neon.CYAN));
-        p.addView(Outils.texte(a, "« " + e.titreA + " » → « " + e.titreB + " » · " + stylePropre(e.style)
+        p.addView(Outils.texte(a, (e.genre == CarnetAvis.Genre.GESTE ? "⟲ " + fr.piika.pupdj.appli.AvisIA.nomGeste(e.style) + " · « " + e.titreA + " »" : "« " + e.titreA + " » → « " + e.titreB + " » · " + stylePropre(e.style))
                 + (e.liste == CarnetAvis.Liste.APPRIS_SEULE ? " · " + (e.avis == 1 ? L.t("l'IA l'a jugé réussi") : L.t("l'IA l'a jugé raté")) : ""), Neon.TEXTE, 12));
         etatLecteur = Outils.texte(a, "", Neon.CYAN, 12); p.addView(etatLecteur);
         LinearLayout b = Outils.ligne(a);
@@ -196,6 +197,11 @@ public final class PageSetIA implements Page {
     }
 
     private static String stylePropre(String s) {
+        int k = s.indexOf('|'); String entree = k > 0 ? s.substring(k + 1) : ""; if (k > 0) s = s.substring(0, k);
+        String suite = entree.equals("ENTREE_DROP") ? " · " + L.t("entrée sur le drop") : entree.equals("ENTREE_BREAK") ? " · " + L.t("entrée sur le break") : entree.equals("ENTREE_MONTEE") ? " · " + L.t("drop calé") : "";
+        return styleSeul(s) + suite;
+    }
+    private static String styleSeul(String s) {
         switch (s) { case "AGRESSIF": return L.t("agressif"); case "SUPERPOSITION": return L.t("superposition"); default: return L.t("normal"); }
     }
 }

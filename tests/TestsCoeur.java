@@ -136,7 +136,7 @@ public class TestsCoeur {
         Piste principaleP = Synthe.rendre(longue, 128, true, "principale"); principaleP.bpm = 128; principaleP.premierTemps = 0; principaleP.tonaliteCamelot = 8; principaleP.mineur = true;
         Piste coucheP = Synthe.rendre(Melodie.transposer(longue, 0), 126, true, "couche"); coucheP.bpm = 126; coucheP.premierTemps = 0; coucheP.tonaliteCamelot = 8; coucheP.mineur = true;
         Table tc = new Table(); tc.platines[0].piste = principaleP; tc.platines[0].lecture = true; tc.platines[2].piste = coucheP; tc.reference = tc.platines[0]; tc.fonduEntree = 8; tc.fonduSortie = 8;
-        ReglagesPilote rp = new ReglagesPilote(); rp.audace = 1; rp.pausesReprises = true; rp.couchesMax = 2;
+        ReglagesPilote rp = new ReglagesPilote(); rp.audace = 1; rp.pausesReprises = true; rp.couchesMax = 2; rp.rappels = false; rp.rouleaux = false; // rappel et rouleau ont leur propre test
         PiloteCreatif pc = new PiloteCreatif(); Random hr = new Random(2);
         double debutCouche = -1, finCouche = -1, gravesCouche = 0; int coupures = 0; boolean enPhase = true; boolean etaitArretee = false;
         for (int b = 0; b < 44100 * 120 / Table.BLOC; b++) {
@@ -400,13 +400,146 @@ public class TestsCoeur {
 
             String[][] cas = {{"Monte l'énergie !", "ENERGIE_PLUS"}, {"calme un peu le jeu", "ENERGIE_MOINS"}, {"fais un break", "BREAK"}, {"ralentis de 3", "TEMPO_MOINS"},
                     {"passe au suivant", "SUIVANT"}, {"je reprends la main", "ARRETER_SET"}, {"reprends", "REPRENDRE"}, {"4 platines", "MODE_ABCD"}, {"coupe le strobo", "STROBO_OFF"},
-                    {"allume les lumières", "LUMIERES_ON"}, {"pourquoi ce morceau ?", "POURQUOI"}, {"superpose", "STYLE_SUPERPOSITION"}, {"lance le set", "LANCER_SET"}, {"blabla", "INCONNU"}};
+                    {"allume les lumières", "LUMIERES_ON"}, {"pourquoi ce morceau ?", "POURQUOI"}, {"superpose", "STYLE_SUPERPOSITION"}, {"lance le set", "LANCER_SET"}, {"blabla", "INCONNU"},
+                    {"boucle de 8", "BOUCLE"}, {"sors de la boucle", "SORTIR_BOUCLE"}, {"fais un rappel", "RAPPEL"}, {"un rouleau", "ROULEAU"}};
             int bons11 = 0; String rates = "";
             for (String[] c11 : cas) { Commandes.Ordre o = Commandes.comprendre(c11[0]); if (o.action.name().equals(c11[1])) bons11++; else rates += " [" + c11[0] + " → " + o.action + "]"; }
             verifier(bons11 == cas.length && Commandes.comprendre("ralentis de 3").valeur == 3, "commandes en mots : " + bons11 + "/" + cas.length + " comprises" + rates);
 
             ListeDuSet ld = new ListeDuSet(); ld.ajouter("a", "Morceau A", 128, "8A", "IA", 0); ld.ajouter("a", "Morceau A", 128, "8A", "IA", 1); ld.ajouter("b", "Morceau B", 130, "", "", 2);
             verifier(ld.taille() == 2 && ld.enTexte().contains("Morceau B") && ld.enTexte().contains("128.0 BPM") || ld.enTexte().contains("128,0 BPM"), "liste du set : pas de doublon, export lisible");
+        }
+        // 12. 2.0 : boucles chirurgicales, rappel, rouleau, moments clés, gestes appris, découpe et chant de la voix
+        {
+            double tp12 = principaleP.tramesParTemps();
+            Table tb12 = new Table(); Platine p12 = tb12.platines[0]; p12.piste = principaleP; p12.lecture = true; tb12.reference = p12;
+            float[] l12 = new float[Table.BLOC], r12 = new float[Table.BLOC];
+            p12.sauter(10.3 * tp12);
+            for (int b = 0; b < 4; b++) tb12.calculer(l12, r12, Table.BLOC);
+            boolean pose = Boucleur.boucle(p12, 4);
+            double lg12 = Boucleur.longueur(p12), d12 = p12.boucleDebut;
+            double hAvant = tb12.horloge, hMin = hAvant; boolean dedans = true, monotone = true;
+            int blocs12 = (int) (12 * tp12 / Table.BLOC);
+            for (int b = 0; b < blocs12; b++) {
+                double h0 = tb12.horloge; tb12.calculer(l12, r12, Table.BLOC);
+                if (tb12.horloge < h0) monotone = false;
+                if (p12.position() < p12.boucleDebut - 1 || p12.position() > p12.boucleFin + 1) dedans = false;
+            }
+            double ecoule12 = tb12.horloge - hAvant, attendu12 = blocs12 * Table.BLOC / tp12;
+            verifier(pose && Math.abs(lg12 - 4) < 0.003 && Math.abs(d12 - 10 * tp12) < 70 && dedans && monotone && Math.abs(ecoule12 - attendu12) < 0.05,
+                    String.format("boucle chirurgicale : 4 temps à %.4f près, posée sur le temps 10, la lecture reste dedans, l'horloge ne recule jamais (%.2f temps pour %.2f)", Math.abs(lg12 - 4), ecoule12, attendu12));
+
+            // jointure : le plus gros saut d'échantillon à la jointure n'est pas plus fort que dans le morceau
+            Platine pj12 = new Platine(1); pj12.piste = principaleP; pj12.lecture = true; pj12.verrouTonalite = false;
+            pj12.sauter(33.37 * tp12); Boucleur.boucle(pj12, 0.25 + 0.0); // boucle d'un quart de temps posée n'importe où : la pire des jointures
+            Boucleur.poser(pj12, 33.37 * tp12, 33.37 * tp12 + 0.25 * tp12);
+            double sautMax = 0, prec = 0; boolean prem = true;
+            for (int b = 0; b < 60; b++) { pj12.calculer(l12, r12, Table.BLOC); for (int i = 0; i < Table.BLOC; i++) { if (!prem) sautMax = Math.max(sautMax, Math.abs(l12[i] - prec)); prec = l12[i]; prem = false; } }
+            double sautMorceau = 0; for (int i = (int) (33 * tp12); i < (int) (37 * tp12); i++) sautMorceau = Math.max(sautMorceau, Math.abs(principaleP.pcm[2 * i + 2] - principaleP.pcm[2 * i]) / 32768.0);
+            verifier(sautMax <= sautMorceau * 1.3 + 0.01, String.format("jointure sans claquement : saut max %.3f (le morceau seul : %.3f)", sautMax, sautMorceau));
+
+            // A puis B : longueur arrondie à 3 temps entiers, puis ½ et ×2, déplacement
+            Platine pa12 = new Platine(2); pa12.piste = principaleP; pa12.sauter(20.02 * tp12); pa12.calculer(l12, r12, 1);
+            Boucleur.poserA(pa12); pa12.lecture = true;
+            for (int b = 0; b < (int) (3.1 * tp12 / Table.BLOC); b++) pa12.calculer(l12, r12, Table.BLOC);
+            boolean b12 = Boucleur.poserB(pa12); double lAB = Boucleur.longueur(pa12);
+            Boucleur.changer(pa12, 2); double l2 = Boucleur.longueur(pa12); Boucleur.changer(pa12, 0.5); Boucleur.changer(pa12, 0.5); double l3 = Boucleur.longueur(pa12);
+            double avantDep = pa12.boucleDebut; Boucleur.deplacer(pa12, 4);
+            verifier(b12 && Math.abs(lAB - 3) < 0.003 && Math.abs(l2 - 6) < 0.003 && Math.abs(l3 - 1.5) < 0.003 && Math.abs(pa12.boucleDebut - avantDep - 4 * tp12) < 140,
+                    String.format("boucle A-B : %.3f temps (3 attendus), ×2 = %.3f, ½ ½ = %.3f, déplacée de 4 temps", lAB, l2, l3));
+
+            // rappel : spinback puis reprise pile sur le premier temps d'une mesure, toujours calée sur une platine qui continue
+            Table tr12 = new Table(); Platine ra12 = tr12.platines[0], rb12 = tr12.platines[1];
+            ra12.piste = principaleP; rb12.piste = principaleP; ra12.sauter(64 * tp12); rb12.sauter(64 * tp12); ra12.lecture = rb12.lecture = true; tr12.reference = rb12;
+            for (int b = 0; b < 30; b++) tr12.calculer(l12, r12, Table.BLOC);
+            boolean lance12 = ra12.rappel(32.4 * tp12);
+            int garde = 0; while (ra12.coupEnCours() != Platine.Coup.AUCUN && garde++ < 2000) tr12.calculer(l12, r12, Table.BLOC);
+            for (int b = 0; b < 4; b++) tr12.calculer(l12, r12, Table.BLOC);
+            double tA = ra12.tempsEcoules(), tB = rb12.tempsEcoules();
+            double dPhase = ((tA - tB) % 4 + 4) % 4; if (dPhase > 2) dPhase -= 4;
+            verifier(lance12 && ra12.lecture && garde < 2000 && Math.abs(dPhase) < 0.02 && tA >= 32 && tA < 36,
+                    String.format("rappel : rembobine puis repart de la mesure 32 (temps %.2f), calé sur l'autre platine à %.3f temps près", tA, Math.abs(dPhase)));
+
+            // rouleau de boucles : 4 → 2 → 1 → ½ temps, puis relâché sur le temps
+            Table tq = new Table(); Platine q12 = tq.platines[0]; q12.piste = principaleP; q12.lecture = true; tq.reference = q12; q12.sauter(40 * tp12);
+            for (int b = 0; b < 4; b++) tq.calculer(l12, r12, Table.BLOC);
+            double debQ = Math.ceil(tq.horloge / 4) * 4 + 4; double[] an12 = tq.gestes.rouleau(q12, debQ);
+            java.util.TreeSet<Double> vues12 = new java.util.TreeSet<>(); boolean monoQ = true;
+            for (int b = 0; b < (int) (24 * tp12 / Table.BLOC); b++) {
+                double h0 = tq.horloge; tq.calculer(l12, r12, Table.BLOC); if (tq.horloge < h0) monoQ = false;
+                if (q12.boucle) vues12.add(Math.round(Boucleur.longueur(q12) * 8) / 8.0);
+            }
+            verifier(vues12.equals(new java.util.TreeSet<>(List.of(0.5, 1.0, 2.0, 4.0))) && !q12.boucle && !tq.gestes.occupe(q12) && monoQ && an12[0] >= 0,
+                    "rouleau de boucles : longueurs " + vues12 + ", relâché à la fin, horloge continue");
+
+            // moments clés : drop et montée d'un morceau du labo ; break dans le creux
+            ReseauMelodie pre12 = ReseauMelodie.depuisOnnx(Files.readAllBytes(Paths.get(System.getProperty("pupdj.racine", System.getProperty("user.dir")), "app/src/main/assets/melodie-preapprise.onnx")));
+            Compositeur.Partition pm12 = Compositeur.composer(pre12, longue, 128, 9, true, Compositeur.Genre.TECHNO, 96, 0.5, 3);
+            Piste mm12 = RenduMorceau.rendre(pm12, "moments", null);
+            double[] mo12 = Moments.trouver(mm12); double mes = 4 * mm12.tramesParTemps();
+            int premierDrop12 = -1; for (int m = 0; m < pm12.mesures(); m++) if (pm12.sections[m] == Compositeur.Section.DROP) { premierDrop12 = m; break; }
+            int barBreak = (int) Math.round(mo12[Moments.BREAK] / mes);
+            boolean breakCalme = barBreak >= 0 && barBreak < pm12.mesures() && pm12.sections[barBreak] != Compositeur.Section.DROP;
+            verifier(mo12[0] == 0 && Math.abs(mo12[Moments.DROP] / mes - premierDrop12) < 0.1 && Math.abs(mo12[Moments.MONTEE] - (mo12[Moments.DROP] - 8 * mes)) < 1 && breakCalme,
+                    String.format("moments clés : drop mesure %.0f (vrai : %d), montée 8 mesures avant, break mesure %d (%s)", mo12[3] / mes, premierDrop12, barBreak, barBreak >= 0 && barBreak < pm12.mesures() ? pm12.sections[barBreak] : "?"));
+
+            // gestes appris : un geste souvent raté devient rare, ton avis compte triple, sauvegarde relue
+            MemoireGestes mg12 = new MemoireGestes(); double avant12 = mg12.envie(MemoireGestes.Geste.RAPPEL);
+            for (int k12 = 0; k12 < 4; k12++) mg12.apprendre(MemoireGestes.Geste.RAPPEL, false, 1);
+            double apres12 = mg12.envie(MemoireGestes.Geste.RAPPEL);
+            mg12.apprendre(MemoireGestes.Geste.ROULEAU, true, 3);
+            MemoireGestes rel12 = new MemoireGestes(); rel12.depuisTexte(mg12.versTexte()); rel12.depuisTexte("ROULEAU\tNaN\t1\nINCONNU\t1\t1\n");
+            verifier(apres12 < avant12 * 0.7 && apres12 >= 0.1 && Math.abs(rel12.confiance(MemoireGestes.Geste.RAPPEL) - mg12.confiance(MemoireGestes.Geste.RAPPEL)) < 1e-3
+                    && rel12.confiance(MemoireGestes.Geste.ROULEAU) > new MemoireGestes().confiance(MemoireGestes.Geste.ROULEAU),
+                    String.format("gestes appris : envie de rappel %.2f → %.2f après 4 ratés, sauvegarde relue, ligne abîmée ignorée", avant12, apres12));
+
+            // voix de test : 6 syllabes chantées (220 Hz + harmoniques, petit vibrato), séparées par des silences
+            int fe = 44100; int nbSyl = 6; int lgSyl = (int) (0.22 * fe), blanc = (int) (0.09 * fe);
+            short[] voix = new short[2 * (nbSyl * (lgSyl + blanc) + blanc)];
+            for (int s12 = 0; s12 < nbSyl; s12++) {
+                int o = blanc + s12 * (lgSyl + blanc); double phs = 0, f0 = 196 + 12 * s12;
+                for (int i = 0; i < lgSyl; i++) {
+                    double env = Math.min(1, Math.min(i / (0.01 * fe), (lgSyl - i) / (0.02 * fe)));
+                    phs += 2 * Math.PI * f0 * (1 + 0.006 * Math.sin(2 * Math.PI * 5 * i / fe)) / fe;
+                    double v = 0.5 * Math.sin(phs) + 0.25 * Math.sin(2 * phs) + 0.15 * Math.sin(3 * phs) + 0.08 * Math.sin(5 * phs);
+                    short xs = (short) (v * env * 20000); voix[2 * (o + i)] = xs; voix[2 * (o + i) + 1] = xs;
+                }
+            }
+            float[] mono12 = new float[voix.length / 2]; for (int i = 0; i < mono12.length; i++) mono12[i] = (voix[2 * i] + voix[2 * i + 1]) / 65536f;
+            List<fr.piika.pupdj.coeur.voix.Decoupeur.Bout> bouts = fr.piika.pupdj.coeur.voix.Decoupeur.decouper(mono12, fe, 0.5);
+            boolean bords = bouts.size() == nbSyl;
+            for (int s12 = 0; bords && s12 < nbSyl; s12++) { int o = blanc + s12 * (lgSyl + blanc); bords = Math.abs(bouts.get(s12).debut - o) < fe * 0.015 && Math.abs(bouts.get(s12).fin - (o + lgSyl)) < fe * 0.05; }
+            verifier(bords, "découpeur : " + bouts.size() + " bouts trouvés (6 syllabes), coupes à moins de 15 ms des vraies attaques");
+            int[] ordre12 = fr.piika.pupdj.coeur.voix.Decoupeur.lireOrdre("3 3 - 1 99 x 6", bouts.size());
+            short[] asm = fr.piika.pupdj.coeur.voix.Decoupeur.assembler(voix, bouts, ordre12, 0, fe);
+            int attenduAsm = bouts.size() == nbSyl ? 2 * bouts.get(2).longueur() + fe / 8 + bouts.get(0).longueur() + bouts.get(5).longueur() : -1;
+            short[] grille = fr.piika.pupdj.coeur.voix.Decoupeur.assembler(voix, bouts, new int[]{0, 1, -1, 2}, fe * 60.0 / 128 / 2, fe);
+            int debutPas3 = (int) Math.round(3 * fe * 60.0 / 128 / 2); double ePas3 = 0, eAvant = 0;
+            for (int i = debutPas3; i < debutPas3 + 2000; i++) ePas3 += Math.abs(grille[2 * i]);
+            for (int i = debutPas3 - 3000; i < debutPas3 - 10; i++) eAvant += Math.abs(grille[2 * i]);
+            verifier(Arrays.equals(ordre12, new int[]{2, 2, -1, 0, 5}) && asm.length / 2 == attenduAsm && ePas3 > 100 * 2000 && eAvant < ePas3 * 0.05,
+                    "découpeur : ordre « 3 3 - 1 99 x 6 » compris, voix réassemblée ; calée sur la grille, chaque bout tombe pile sur son pas");
+
+            // PSOLA : une syllabe à 220 Hz devient 330 Hz et 1,5 fois plus longue
+            float[] syl = new float[(int) (0.3 * fe)]; double ph12 = 0;
+            for (int i = 0; i < syl.length; i++) { ph12 += 2 * Math.PI * 220 / fe; syl[i] = (float) (0.4 * Math.sin(ph12) + 0.2 * Math.sin(2 * ph12) + 0.1 * Math.sin(3 * ph12)); }
+            float[] ps12 = fr.piika.pupdj.coeur.voix.Psola.transformer(syl, fe, 330, (int) (0.45 * fe));
+            double hz12 = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(ps12, fe), hz0 = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(syl, fe);
+            float[] st12 = fr.piika.pupdj.coeur.voix.Psola.transformer(syl, fe, 0, (int) (0.6 * fe));
+            double hzSt = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(st12, fe);
+            verifier(Math.abs(hz0 - 220) < 4 && Math.abs(hz12 - 330) < 330 * 0.03 && ps12.length == (int) (0.45 * fe) && Math.abs(hzSt - 220) < 220 * 0.03,
+                    String.format("voix accordée (PSOLA) : 220 Hz → %.1f Hz (330 voulus), durée ×1,5 ; étirée ×2 sans changer la hauteur : %.1f Hz", hz12, hzSt));
+
+            // la voix chante une mélodie : la 1re note (la 3 = 220 Hz… placée près de la voix) se retrouve dans le son
+            int[] mel12 = new int[32]; Arrays.fill(mel12, Melodie.SILENCE);
+            mel12[0] = Melodie.jetonNote(57); mel12[1] = mel12[2] = mel12[3] = Melodie.TENUE; mel12[8] = Melodie.jetonNote(60); mel12[9] = mel12[10] = Melodie.TENUE;
+            Piste ch12 = fr.piika.pupdj.coeur.voix.Chanteur.chanter(voix, bouts, mel12, 128, "chant");
+            float[] n1 = new float[(int) (0.3 * fe)], n2 = new float[(int) (0.25 * fe)]; int deb2 = (int) Math.round(8 * fe * 60.0 / 128 / 4);
+            for (int i = 0; i < n1.length; i++) n1[i] = ch12.pcm[2 * i] / 32768f;
+            for (int i = 0; i < n2.length; i++) n2[i] = ch12.pcm[2 * (deb2 + i)] / 32768f;
+            double h1 = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(n1, fe), h2 = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(n2, fe);
+            verifier(Math.abs(h1 - 220) < 220 * 0.04 && Math.abs(h2 - 261.6) < 261.6 * 0.04 && ch12.bpm == 128,
+                    String.format("la voix chante la mélodie : 1re note %.1f Hz (la, 220), 2e note %.1f Hz (do, 262)", h1, h2));
         }
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);

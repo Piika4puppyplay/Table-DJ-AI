@@ -22,6 +22,27 @@ public final class AgentCommandes {
             case ENERGIE_MOINS:
                 r.audace = Math.max(0, r.audace - 0.2); r.couchesMax = Math.max(1, r.couchesMax - 1); p.decalageMinutes -= r.courbe.minutes * 0.1;
                 rep = String.format(L.t("Je calme le jeu : audace %.1f, %d platine(s) ensemble au plus."), r.audace, r.couchesEffectives()); break;
+            case BOUCLE: {
+                Platine pr = t.meneuse(); double lg = fr.piika.pupdj.coeur.platine.Boucleur.longueurProche(o.valeur);
+                if (pr == null || !fr.piika.pupdj.coeur.platine.Boucleur.boucle(pr, lg)) { rep = L.t("Rien ne joue en rythme : pas de boucle possible."); break; }
+                rep = String.format(L.t("Boucle de %s temps sur la platine %d, calée au temps près."), lg >= 1 ? String.valueOf((int) lg) : String.valueOf(lg), pr.numero); break;
+            }
+            case SORTIR_BOUCLE: {
+                int n = 0; for (Platine x : t.platines) if (x.boucle) { x.boucle = false; t.gestes.relacher(x); n++; }
+                rep = n == 0 ? L.t("Aucune boucle en cours.") : L.t("Boucle relâchée : le morceau continue."); break;
+            }
+            case ROULEAU: {
+                Platine pr = t.meneuse();
+                if (pr == null || pr.piste == null || pr.piste.bpm <= 0) { rep = L.t("Rien ne joue en rythme : pas de rouleau possible."); break; }
+                t.gestes.rouleau(pr, Math.ceil((t.horloge + 0.5) / 4) * 4);
+                rep = L.t("Rouleau de boucles dès la prochaine mesure (4, 2, 1, ½ temps)."); break;
+            }
+            case RAPPEL: {
+                Platine pr = t.meneuse();
+                if (pr == null || pr.piste == null) { rep = L.t("Rien ne joue : pas de rappel possible."); break; }
+                double vers = pr.moments[2] >= 0 ? pr.moments[2] : pr.moments[0] >= 0 ? pr.moments[0] : pr.piste.premierTemps;
+                rep = pr.rappel(vers) ? L.t("Rappel ! Je rembobine et je relance pile sur la mesure.") : L.t("Rappel impossible : tempo encore inconnu."); break;
+            }
             case BREAK: {
                 Platine pr = t.meneuse();
                 if (pr == null || pr.piste == null || pr.piste.bpm <= 0) { rep = L.t("Rien ne joue en rythme : pas de break possible."); break; }

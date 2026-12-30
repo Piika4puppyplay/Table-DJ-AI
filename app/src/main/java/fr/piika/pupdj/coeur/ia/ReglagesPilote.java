@@ -28,6 +28,13 @@ public final class ReglagesPilote {
     /** Faire tomber le drop du morceau suivant pile à la fin de l'enchaînement, avec une montée automatique. */
     public volatile boolean calerSurDrops = true, monteesAuto = true;
 
+    /**
+     * Ce que l'IA a le droit de faire (chaque geste se coupe, même si elle le fait bien) :
+     * boucles de secours en fin de morceau, rouleaux de boucles, rappels (rewind), entrées
+     * sur un moment clé (break, montée, drop), glissement du tempo.
+     */
+    public volatile boolean boucles = true, rouleaux = true, rappels = true, entreesMoments = true;
+
     /** Nombre de platines qui peuvent jouer ensemble, selon le mode. */
     public int couchesEffectives() { return modePlatines == ABCD ? 4 : Math.max(1, Math.min(4, couchesMax)); }
 }

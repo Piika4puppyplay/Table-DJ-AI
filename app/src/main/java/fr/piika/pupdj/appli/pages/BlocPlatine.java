@@ -38,17 +38,16 @@ final class BlocPlatine {
                 .actionLongue(() -> pl.pointEntree = -1);
         BoutonNeon sortie = new BoutonNeon(a, "OUT", Neon.ROSE).action(() -> { if (pl.piste != null) pl.pointSortie = pl.piste.caleSurTemps(pl.position()); })
                 .actionLongue(() -> pl.pointSortie = -1);
+        // Boucle 4 temps en un toucher ; appui long = sortir de la boucle (le morceau continue d'où il est).
         boucle = new BoutonNeon(a, "⟲4", Neon.JAUNE).action(() -> {
-            Piste p = pl.piste; if (p == null || p.bpm <= 0) return;
             if (pl.boucle) { pl.boucle = false; return; }
-            double d = p.caleSurTemps(pl.position()); if (d > pl.position()) d -= p.tramesParTemps();
-            pl.boucleDebut = d; pl.boucleFin = d + 4 * p.tramesParTemps(); pl.boucle = true;
+            if (!fr.piika.pupdj.coeur.platine.Boucleur.boucle(pl, 4)) a.message(L.t("Boucle impossible : tempo encore inconnu."));
         });
         cote = new BoutonNeon(a, "A", coul).action(() -> pl.cote = pl.cote == Platine.Cote.A ? Platine.Cote.B : pl.cote == Platine.Cote.B ? Platine.Cote.AUCUN : Platine.Cote.A);
         BoutonNeon moins = poussee("◀", -0.04), plus = poussee("▶▶", 0.04);
         boolean simple = fr.piika.pupdj.appli.Session.vueSimple(a);
         b.addView(lecture); b.addView(cue); b.addView(sync);
-        if (!simple) { b.addView(entree); b.addView(sortie); b.addView(boucle); b.addView(cote); b.addView(moins); b.addView(plus); }
+        if (!simple) { b.addView(entree); b.addView(sortie); b.addView(cote); b.addView(moins); b.addView(plus); }
         HorizontalScrollView hb = new HorizontalScrollView(a); hb.addView(b); vue.addView(hb);
         if (!simple) {
             // Gestes de DJ : fondus en plein morceau, coups de platine, rolls (tenir appuyé), moments clés.
@@ -66,6 +65,30 @@ final class BlocPlatine {
             g.addView(tenu("ROLL ¼", () -> pl.rollTemps = 0.25, () -> pl.rollTemps = 0));
             g.addView(tenu("ROLL ½", () -> pl.rollTemps = 0.5, () -> pl.rollTemps = 0));
             HorizontalScrollView hg = new HorizontalScrollView(a); hg.addView(g); vue.addView(hg);
+            // Boucle A-B chirurgicale : A et B calés sur la grille, longueur musicale, jointure sans claquement.
+            LinearLayout bl = Outils.ligne(a);
+            pointA = new BoutonNeon(a, "A", Neon.JAUNE).action(() -> { if (pl.piste != null) fr.piika.pupdj.coeur.platine.Boucleur.poserA(pl); });
+            pointB = new BoutonNeon(a, "B", Neon.JAUNE).action(() -> {
+                if (pl.boucleDebut < 0 || pl.boucle) { a.message(L.t("Pose d'abord le point A, puis B quand la boucle doit finir.")); return; }
+                if (!fr.piika.pupdj.coeur.platine.Boucleur.poserB(pl)) a.message(L.t("B doit venir après A."));
+            });
+            bl.addView(pointA); bl.addView(pointB); bl.addView(boucle);
+            bl.addView(new BoutonNeon(a, "½", Neon.JAUNE).action(() -> fr.piika.pupdj.coeur.platine.Boucleur.changer(pl, 0.5)));
+            bl.addView(new BoutonNeon(a, "×2", Neon.JAUNE).action(() -> fr.piika.pupdj.coeur.platine.Boucleur.changer(pl, 2)));
+            bl.addView(new BoutonNeon(a, "◀⟲", Neon.JAUNE).action(() -> fr.piika.pupdj.coeur.platine.Boucleur.deplacer(pl, -Math.max(1, fr.piika.pupdj.coeur.platine.Boucleur.longueur(pl)))));
+            bl.addView(new BoutonNeon(a, "⟲▶", Neon.JAUNE).action(() -> fr.piika.pupdj.coeur.platine.Boucleur.deplacer(pl, Math.max(1, fr.piika.pupdj.coeur.platine.Boucleur.longueur(pl)))));
+            bl.addView(new BoutonNeon(a, "SORTIR", Neon.GRIS).action(() -> { pl.boucle = false; a.moteur.table.gestes.relacher(pl); }));
+            // Rappel : rembobine et relance depuis le moment ♥ choisi (par défaut la montée, sinon le début), pile sur la mesure.
+            bl.addView(new BoutonNeon(a, "↺ " + L.t("RAPPEL"), Neon.ROUGE).action(() -> {
+                Piste p = pl.piste; if (p == null || !pl.lecture) { a.message(L.t("Le rappel se fait pendant que le morceau joue.")); return; }
+                double vers = pl.moments[2] >= 0 ? pl.moments[2] : pl.moments[0] >= 0 ? pl.moments[0] : p.premierTemps;
+                if (!pl.rappel(vers)) a.message(L.t("Rappel impossible : tempo encore inconnu."));
+            }).actionLongue(() -> a.choisir(L.t("Rappel : repartir depuis…"), nomsMoments(), k -> {
+                Piste p = pl.piste; if (p == null || !pl.lecture) return;
+                double vers = pl.moments[k] >= 0 ? pl.moments[k] : p.premierTemps;
+                if (!pl.rappel(vers)) a.message(L.t("Rappel impossible : tempo encore inconnu."));
+            })));
+            HorizontalScrollView hbl = new HorizontalScrollView(a); hbl.addView(bl); vue.addView(hbl);
             LinearLayout mc = Outils.ligne(a);
             for (int i = 0; i < 4; i++) {
                 final int k = i;
@@ -94,6 +117,25 @@ final class BlocPlatine {
         // Vue simple : volume + filtre seulement ; tout le reste reste réglable en vue complète.
         for (Potard p : simple ? new Potard[]{filtre} : new Potard[]{graves, mediums, aigus, filtre}) k.addView(p, Outils.poids(1));
         vue.addView(k);
+        if (!simple) {
+            // Gain (jusqu'à +12 dB, le limiteur protège la sortie) et tonalité (voix, mélodie) sans changer la vitesse.
+            LinearLayout k2 = Outils.ligne(a);
+            Potard gain = new Potard(a, L.t("Gain"), -24, 12, 0, coul).format("%+.0f dB").ecouteur(v -> pl.gain = Math.pow(10, v / 20));
+            gain.valeur(20 * Math.log10(Math.max(0.063, pl.gain)));
+            Potard ton = new Potard(a, L.t("Ton ½t"), -12, 12, 0, coul).format("%+.0f").ecouteur(v -> pl.tonaliteDemiTons = Math.round(v));
+            ton.valeur(pl.tonaliteDemiTons);
+            k2.addView(gain, Outils.poids(1)); k2.addView(ton, Outils.poids(1));
+            verrou = new BoutonNeon(a, "", coul).action(() -> pl.verrouTonalite = !pl.verrouTonalite);
+            k2.addView(verrou);
+            vue.addView(k2);
+        }
+    }
+
+    private BoutonNeon pointA, pointB, verrou;
+    private String[] nomsMoments() {
+        String[] n = new String[4];
+        for (int i = 0; i < 4; i++) n[i] = "♥" + (i + 1) + " " + L.t(fr.piika.pupdj.coeur.analyse.Moments.NOMS[i]) + (pl.moments[i] < 0 ? " (" + L.t("vide : début du morceau") + ")" : "");
+        return n;
     }
 
     /** Bouton actif seulement tant qu'on le tient (roll). */
@@ -119,10 +161,18 @@ final class BlocPlatine {
         return b;
     }
 
-    private Piste dernierePiste;
+    private Piste dernierePiste; private boolean momentsCherches;
     void rafraichir() {
         Piste p = pl.piste;
-        if (p != dernierePiste) { dernierePiste = p; java.util.Arrays.fill(pl.moments, -1); } // nouveau morceau = moments clés vides
+        if (p != dernierePiste) { dernierePiste = p; momentsCherches = false; java.util.Arrays.fill(pl.moments, -1); } // nouveau morceau = moments clés vides
+        // Moments clés trouvés seuls (Début, Break, Montée, Drop), dès que le tempo est connu.
+        if (p != null && p.bpm > 0 && !momentsCherches && fr.piika.pupdj.appli.Session.momentsAuto(a)) {
+            momentsCherches = true; final Piste q = p;
+            a.moteur.travail.execute(() -> {
+                double[] m = fr.piika.pupdj.coeur.analyse.Moments.trouver(q);
+                a.surUi(() -> { if (pl.piste == q) for (int i = 0; i < 4; i++) if (pl.moments[i] < 0) pl.moments[i] = m[i]; });
+            });
+        }
         String ch = a.moteur.etatChargement[n];
         String t;
         if (ch != null) t = (n + 1) + " · " + ch;
@@ -137,6 +187,16 @@ final class BlocPlatine {
         lecture.texte(pl.lecture ? "❚❚" : "▶"); lecture.allume(pl.lecture);
         cote.texte(pl.cote == Platine.Cote.AUCUN ? "–" : pl.cote.name());
         boucle.allume(pl.boucle);
-        for (int i = 0; i < 4; i++) if (moments[i] != null) moments[i].allume(pl.moments[i] >= 0);
+        for (int i = 0; i < 4; i++) if (moments[i] != null) {
+            moments[i].allume(pl.moments[i] >= 0);
+            String nom = "♥" + (i + 1) + (pl.moments[i] >= 0 && fr.piika.pupdj.appli.Session.momentsAuto(a) ? " " + L.t(fr.piika.pupdj.coeur.analyse.Moments.NOMS[i]) : "");
+            moments[i].texte(nom);
+        }
+        if (pointA != null) {
+            pointA.allume(pl.boucleDebut >= 0 && !pl.boucle); pointB.allume(pl.boucle);
+            double lg = fr.piika.pupdj.coeur.platine.Boucleur.longueur(pl);
+            boucle.texte(pl.boucle && lg > 0 ? "⟲" + (lg >= 1 ? String.valueOf((int) Math.round(lg)) : lg >= 0.5 ? "½" : lg >= 0.25 ? "¼" : "⅛") : "⟲4");
+            verrou.texte(pl.verrouTonalite ? "🔒 " + L.t("ton gardé") : "🔓 " + L.t("ton libre")); verrou.allume(pl.verrouTonalite);
+        }
     }
 }

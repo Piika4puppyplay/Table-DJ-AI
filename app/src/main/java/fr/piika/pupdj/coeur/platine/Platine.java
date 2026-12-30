@@ -30,8 +30,12 @@ public final class Platine {
     /** 4 moments clés (hot cues), en trames ; -1 = vide. */
     public final double[] moments = {-1, -1, -1, -1};
     /** Coups de platine : frein (le disque ralentit jusqu'à l'arrêt) et retour arrière (spinback). */
-    public enum Coup { AUCUN, FREIN, RETOUR }
+    public enum Coup { AUCUN, FREIN, RETOUR, RAPPEL }
     private volatile Coup coup = Coup.AUCUN; private double coupMul = 1, coupPas;
+    /** Rappel (rewind de DJ) : le disque recule, puis le morceau repart pile sur le premier temps d'une mesure, depuis « rappelVers ». */
+    private volatile double rappelVers = -1; private double fantome; private boolean attenteRappel;
+    /** Fondu de 3 ms à chaque jointure de boucle ou de roll : la jointure ne claque jamais. */
+    private static final int JOINT = 132; private double jPos; private int jReste;
     /** Roll : tant qu'il est tenu, rejoue en boucle une fraction de temps ; au relâché, le morceau reprend où il en serait (rien de décalé). */
     public volatile double rollTemps = 0;
     private double rollDebut = -1, rollFantome;
@@ -52,7 +56,18 @@ public final class Platine {
     public void sauter(double trames) { demandeSaut = Math.max(0, trames); }
 
     /** Lance un coup de frein ou un retour arrière (le morceau s'arrête à la fin). */
-    public void coup(Coup c) { if (piste != null && lecture) coup = c; }
+    public void coup(Coup c) { if (piste != null && lecture && c != Coup.RAPPEL) coup = c; }
+
+    /**
+     * Rappel comme un vrai DJ : spinback, puis le morceau repart depuis « vers » (calé sur une mesure),
+     * pile sur le premier temps de la mesure suivante. Il reste calé sur les autres platines.
+     */
+    public boolean rappel(double vers) {
+        Piste p = piste; if (p == null || !lecture || p.bpm <= 0 || coup != Coup.AUCUN) return false;
+        double m = 4 * p.tramesParTemps();
+        rappelVers = p.premierTemps + Math.max(0, Math.round((vers - p.premierTemps) / m)) * m;
+        coup = Coup.RAPPEL; return true;
+    }
     public Coup coupEnCours() { return coup; }
 
     /** Vitesse réelle de lecture. */
@@ -89,21 +104,36 @@ public final class Platine {
         if (cp != Coup.AUCUN && coupPas == 0) {
             if (cp == Coup.FREIN) { coupMul = 1; coupPas = -1.0 / (1.1 * Piste.FE); }       // arrêt en ~1,1 s
             else { coupMul = -3; coupPas = 3.0 / (1.4 * Piste.FE); }                       // recule vite puis s'arrête en ~1,4 s
+            fantome = pos; attenteRappel = false;
         }
         // Roll : début et fin.
         double rt = rollTemps, rollLong = rt > 0 && p.bpm > 0 ? rt * p.tramesParTemps() : 0;
         if (rollLong > 0 && rollDebut < 0) { rollDebut = pos; rollFantome = pos; }
-        else if (rollLong <= 0 && rollDebut >= 0) { pos = rollFantome; rollDebut = -1; }
+        else if (rollLong <= 0 && rollDebut >= 0) { joindre(); pos = rollFantome; rollDebut = -1; }
         for (int i = 0; i < n; i++) {
-            if (bcl && pos >= bf) pos = bd + (pos - bf);
-            if (rollDebut >= 0) { rollFantome += v; if (pos >= rollDebut + rollLong) pos -= rollLong; }
+            if (cp == Coup.RAPPEL) {
+                // le « fantôme » avance comme si le morceau continuait : c'est lui qui garde le calage
+                fantome += v;
+                if (attenteRappel) {
+                    double m = 4 * p.tramesParTemps(), k = Math.ceil((fantome - v - p.premierTemps) / m);
+                    double bord = p.premierTemps + k * m;
+                    if (fantome >= bord) {
+                        pos = rappelVers + (fantome - bord); attenteRappel = false;
+                        coup = Coup.AUCUN; coupPas = 0; coupMul = 1; cp = Coup.AUCUN; rappelVers = -1;
+                    } else { l[i] = r[i] = 0; continue; }
+                }
+            }
+            if (bcl && pos >= bf) { joindre(); pos = bd + (pos - bf); }
+            if (rollDebut >= 0) { rollFantome += v; if (pos >= rollDebut + rollLong) { joindre(); pos -= rollLong; } }
             if (pos >= max || pos < 0) { l[i] = r[i] = 0; if (pos < 0) pos = 0; if (cp == Coup.AUCUN) continue; }
             else {
-                int i0 = (int) pos; double f = pos - i0;
-                // interpolation d'Hermite (4 points) : propre même avec un tempo modifié
-                int im = Math.max(0, i0 - 1), i1 = i0 + 1, i2 = Math.min(max + 1, i0 + 2);
-                l[i] = (float) (hermite(d[2 * im], d[2 * i0], d[2 * i1], d[2 * i2], f) / 32768.0);
-                r[i] = (float) (hermite(d[2 * im + 1], d[2 * i0 + 1], d[2 * i1 + 1], d[2 * i2 + 1], f) / 32768.0);
+                double sl = lire(d, pos, 0, max), sr = lire(d, pos, 1, max);
+                if (jReste > 0) {
+                    double w = jReste / (double) JOINT;
+                    sl = sl * (1 - w) + lire(d, jPos, 0, max) * w; sr = sr * (1 - w) + lire(d, jPos, 1, max) * w;
+                    jPos += v; jReste--;
+                }
+                l[i] = (float) sl; r[i] = (float) sr;
             }
             if (cp != Coup.AUCUN) {
                 pos += v * coupMul; coupMul += coupPas;
@@ -111,6 +141,7 @@ public final class Platine {
                     for (int k = i + 1; k < n; k++) l[k] = r[k] = 0;
                     lecture = false; coup = Coup.AUCUN; coupPas = 0; coupMul = 1; cp = Coup.AUCUN; break;
                 }
+                if (cp == Coup.RAPPEL && coupMul >= 0 && !attenteRappel) { attenteRappel = true; coupMul = 0; }
             } else pos += v;
         }
         if (pos >= max) lecture = false;
@@ -128,6 +159,17 @@ public final class Platine {
             float a = Math.max(Math.abs(l[i]), Math.abs(r[i])); if (a > pic) pic = a;
         }
         niveau = Math.max(pic, niveau * 0.85f);
+    }
+
+    /** Le son coupé par une jointure continue 3 ms en fondu (jamais de claquement). */
+    private void joindre() { jPos = pos; jReste = JOINT; }
+
+    /** Un échantillon (canal 0 ou 1) à une position fractionnaire, interpolation d'Hermite (4 points). */
+    private static double lire(short[] d, double pos, int c, int max) {
+        if (pos < 0 || pos >= max) return 0;
+        int i0 = (int) pos; double f = pos - i0;
+        int im = Math.max(0, i0 - 1), i1 = i0 + 1, i2 = Math.min(max + 1, i0 + 2);
+        return hermite(d[2 * im + c], d[2 * i0 + c], d[2 * i1 + c], d[2 * i2 + c], f) / 32768.0;
     }
 
     private static double hermite(double xm, double x0, double x1, double x2, double t) {

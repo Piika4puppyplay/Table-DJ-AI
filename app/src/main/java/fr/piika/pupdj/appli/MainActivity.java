@@ -66,7 +66,13 @@ public class MainActivity extends Activity {
                 new PageIA(this), new PageBibliotheque(this), new PageReglages(this), new PageSetIA(this) };
         String[] noms = { L.t("TABLE"), L.t("EFFETS"), L.t("SORTIE"), L.t("LAUNCHPAD"), L.t("IA"), L.t("MUSIQUE"), L.t("RÉGLAGES"), L.t("SET IA") };
         int[] couleurs = { Neon.CYAN, Neon.ROSE, Neon.VERT, Neon.JAUNE, Neon.VIOLET, Neon.CYAN, Neon.GRIS, Neon.ROSE };
-        // Onglet LABO (expérimental), en dernier pour ne pas déplacer les autres ; se coupe dans les Réglages.
+        // Onglet VOIX (découpe et chant), puis LABO (expérimental), en dernier pour ne pas déplacer les autres ; chacun se coupe dans les Réglages.
+        if (Session.voix(this)) {
+            pages = java.util.Arrays.copyOf(pages, pages.length + 1); pages[pages.length - 1] = new PageVoix(this);
+            noms = java.util.Arrays.copyOf(noms, noms.length + 1); noms[noms.length - 1] = "🎤 " + L.t("VOIX");
+            couleurs = java.util.Arrays.copyOf(couleurs, couleurs.length + 1); couleurs[couleurs.length - 1] = Neon.CYAN;
+        }
+
         if (Session.labo(this)) {
             pages = java.util.Arrays.copyOf(pages, pages.length + 1); pages[pages.length - 1] = new PageLabo(this);
             noms = java.util.Arrays.copyOf(noms, noms.length + 1); noms[noms.length - 1] = "🧪 " + L.t("LABO");

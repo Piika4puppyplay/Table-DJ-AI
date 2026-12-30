@@ -62,10 +62,10 @@ public final class PageEffets implements Page {
         BoutonNeon verrou = new BoutonNeon(a, L.t("Verrou de tonalité"), col);
         verrou.allume(p.verrouTonalite); verrou.action(() -> { p.verrouTonalite = !p.verrouTonalite; verrou.allume(p.verrouTonalite); });
         le.addView(verrou);
-        Potard ton = new Potard(a, L.t("Tonalité ½t"), -6, 6, 0, col).format("%+.0f"); ton.valeur(p.tonaliteDemiTons);
+        Potard ton = new Potard(a, L.t("Tonalité ½t"), -12, 12, 0, col).format("%+.0f"); ton.valeur(p.tonaliteDemiTons);
         ton.ecouteur(v -> p.tonaliteDemiTons = Math.round(v));
         le.addView(ton, Outils.poids(1));
-        Potard gain = new Potard(a, L.t("Gain"), 0, 2, 1, col).format("%.2f"); gain.valeur(p.gain); gain.ecouteur(v -> p.gain = v);
+        Potard gain = new Potard(a, L.t("Gain ×"), 0, 4, 1, col).format("%.2f"); gain.valeur(p.gain); gain.ecouteur(v -> p.gain = v);
         le.addView(gain, Outils.poids(1));
         Potard res = new Potard(a, L.t("Résonance filtre"), 0.5, 6, 1.2, col).format("%.1f"); res.valeur(p.filtre.resonance); res.ecouteur(v -> p.filtre.resonance = v);
         le.addView(res, Outils.poids(1));
