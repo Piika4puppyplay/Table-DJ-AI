@@ -32,7 +32,7 @@ public final class ApprentissageSur {
         if (!essai.sain() || Double.isNaN(e) || Double.isInfinite(e))
             return new Resultat(actuel, false, "Apprentissage raté (valeurs non finies) : l'IA d'avant est gardée.", avant, Double.NaN);
         double apres = controle.isEmpty() ? Double.NaN : essai.evaluer(controle);
-        if (!Double.isNaN(avant) && apres > avant * 1.25 + 0.15)
+        if (!Double.isNaN(avant) && apres > avant * 1.15 + 0.05)
             return new Resultat(actuel, false, String.format(Locale.ROOT, "L'apprentissage lui faisait oublier ce qu'elle savait (erreur %.2f → %.2f) : l'IA d'avant est gardée.", avant, apres), avant, apres);
         return new Resultat(essai, true, "", avant, apres);
     }
