@@ -79,6 +79,20 @@ public class TestsCoeur {
         verifier(Math.abs(tb.platines[1].bpmJoue() - 128) < 0.01, "platine 2 calée à " + tb.platines[1].bpmJoue() + " BPM");
         verifier(max <= 1.0, "limiteur : crête " + max);
         verifier(Files.size(sortie.resolve("mix.wav")) > 44 + 44100 * 4 * 15, "enregistrement WAV écrit (" + Files.size(sortie.resolve("mix.wav")) + " octets)");
+        // 6. Fichiers hostiles : octets abîmés au hasard → refus propre (IOException), jamais de plantage
+        Random h = new Random(99); int plantages = 0; String premier = "";
+        for (int essai = 0; essai < 3000; essai++) {
+            byte[] base = essai % 3 == 0 ? mid : essai % 3 == 1 ? onnx : "# nom: X\nLecture = Play\n".getBytes();
+            byte[] b = Arrays.copyOf(base, h.nextInt(base.length + 1));
+            for (int q = 0, n = 1 + h.nextInt(8); q < n && b.length > 0; q++) b[h.nextInt(b.length)] = (byte) h.nextInt(256);
+            try {
+                if (essai % 3 == 0) Midi.lire(b);
+                else if (essai % 3 == 1) ReseauMelodie.depuisOnnx(b);
+                else fr.piika.pupdj.coeur.langue.L.lire(new java.io.ByteArrayInputStream(b), "x");
+            } catch (java.io.IOException ok) { }
+            catch (Throwable th) { plantages++; if (premier.isEmpty()) premier = (essai % 3) + " " + th; }
+        }
+        verifier(plantages == 0, "3000 fichiers MIDI/ONNX/langue abîmés : " + plantages + " plantage(s) " + premier);
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);
     }

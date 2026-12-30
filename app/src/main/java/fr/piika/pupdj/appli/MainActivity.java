@@ -91,7 +91,8 @@ public class MainActivity extends Activity {
         Session.sauver(this, moteur.table); moteur.sauverIA();
         if (moteur.occupe()) {
             Intent s = new Intent(this, ServiceLecture.class);
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
+            try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s); }
+            catch (Exception e) { message(L.t("Android refuse la lecture en arrière-plan : garde l'appli ouverte pendant le mix.")); }
         }
     }
 

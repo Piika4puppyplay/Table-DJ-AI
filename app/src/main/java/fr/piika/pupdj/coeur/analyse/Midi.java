@@ -15,6 +15,11 @@ public final class Midi {
     public static final class Lu { public final int[] jetons; public final double bpm; Lu(int[] j, double b) { jetons = j; bpm = b; } }
 
     public static Lu lire(byte[] donnees) throws IOException {
+        try { return lireSansGarde(donnees); }
+        catch (ArrayIndexOutOfBoundsException | NegativeArraySizeException | EOFException e) { throw new IOException("Fichier MIDI tronqué ou abîmé."); }
+    }
+
+    private static Lu lireSansGarde(byte[] donnees) throws IOException {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(donnees));
         if (in.readInt() != 0x4D546864) throw new IOException("Ce n'est pas un fichier MIDI (en-tête MThd absent).");
         int lg = in.readInt(); in.readShort(); int nbPistes = in.readUnsignedShort(); int division = in.readUnsignedShort();
@@ -26,6 +31,7 @@ public final class Midi {
         for (int p = 0; p < nbPistes; p++) {
             if (in.available() < 8) break;
             int id = in.readInt(); int taille = in.readInt();
+            if (taille < 0 || taille > in.available()) throw new IOException("Fichier MIDI tronqué.");
             byte[] piste = new byte[taille]; in.readFully(piste);
             if (id != 0x4D54726B) continue;
             long tick = 0; int i = 0, statut = 0; long[] ouvertes = new long[128]; Arrays.fill(ouvertes, -1);
@@ -35,15 +41,17 @@ public final class Midi {
                 tick += delta;
                 if (i >= piste.length) break;
                 int c = piste[i] & 0xFF;
-                if (c >= 0x80) { statut = c; i++; }
+                // Les méta-événements et SysEx n'entrent pas dans le « statut courant ».
+                if (c == 0xFF || c == 0xF0 || c == 0xF7) i++; else if (c >= 0x80) { statut = c; i++; }
+                if (c < 0x80 && statut == 0) throw new IOException("Fichier MIDI abîmé (donnée sans statut).");
                 int type = statut & 0xF0;
-                if (statut == 0xFF) {
+                if (c == 0xFF) {
                     int meta = piste[i++] & 0xFF; long l = 0;
                     do { b = piste[i++] & 0xFF; l = (l << 7) | (b & 0x7F); } while ((b & 0x80) != 0);
                     if (meta == 0x51 && l == 3) usParNoire = ((piste[i] & 0xFF) << 16) | ((piste[i + 1] & 0xFF) << 8) | (piste[i + 2] & 0xFF);
                     i += (int) l; if (meta == 0x2F) break; continue;
                 }
-                if (statut == 0xF0 || statut == 0xF7) {
+                if (c == 0xF0 || c == 0xF7) {
                     long l = 0; do { b = piste[i++] & 0xFF; l = (l << 7) | (b & 0x7F); } while ((b & 0x80) != 0);
                     i += (int) l; continue;
                 }

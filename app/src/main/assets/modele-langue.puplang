@@ -17,6 +17,7 @@ IA = IA
 MUSIQUE = MUSIQUE
 RÉGLAGES = RÉGLAGES
 limiteur = limiteur
+Android refuse la lecture en arrière-plan : garde l'appli ouverte pendant le mix. = Android refuse la lecture en arrière-plan : garde l'appli ouverte pendant le mix.
 Aucun sélecteur de fichiers sur ce téléphone. = Aucun sélecteur de fichiers sur ce téléphone.
 Mets la platine en pause avant de changer de morceau. = Mets la platine en pause avant de changer de morceau.
 Chargement… = Chargement…
