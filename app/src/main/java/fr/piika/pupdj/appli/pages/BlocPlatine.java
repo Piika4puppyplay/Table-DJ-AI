@@ -12,7 +12,7 @@ import fr.piika.pupdj.coeur.platine.Platine;
 final class BlocPlatine {
     final LinearLayout vue; private final Platine pl; private final MainActivity a; private final int n, coul;
     private final TextView entete; private final VueOnde onde;
-    private final BoutonNeon lecture, cote, boucle;
+    private final BoutonNeon lecture, cote, boucle; private final BoutonNeon[] moments = new BoutonNeon[4];
     private Curseur tempo; private final Curseur volume; private final Potard graves, mediums, aigus, filtre;
 
     BlocPlatine(MainActivity a, int n) {
@@ -50,6 +50,34 @@ final class BlocPlatine {
         b.addView(lecture); b.addView(cue); b.addView(sync);
         if (!simple) { b.addView(entree); b.addView(sortie); b.addView(boucle); b.addView(cote); b.addView(moins); b.addView(plus); }
         HorizontalScrollView hb = new HorizontalScrollView(a); hb.addView(b); vue.addView(hb);
+        if (!simple) {
+            // Gestes de DJ : fondus en plein morceau, coups de platine, rolls (tenir appuyé), moments clés.
+            LinearLayout g = Outils.ligne(a);
+            g.addView(new BoutonNeon(a, L.t("Fondu") + " ↗", coul).action(() -> {
+                var t = a.moteur.table; if (pl.piste == null || pl.lecture) return;
+                t.automate.fonduEntree(t, pl, t.horloge, 8, pl.position(), false);
+            }));
+            g.addView(new BoutonNeon(a, L.t("Fondu") + " ↘", coul).action(() -> {
+                var t = a.moteur.table; if (pl.piste == null || !pl.lecture) return;
+                t.automate.fonduSortie(pl, t.horloge, 8, false);
+            }));
+            g.addView(new BoutonNeon(a, "BRAKE", Neon.ROUGE).action(() -> pl.coup(Platine.Coup.FREIN)));
+            g.addView(new BoutonNeon(a, "SPINBACK", Neon.ROUGE).action(() -> pl.coup(Platine.Coup.RETOUR)));
+            g.addView(tenu("ROLL ¼", () -> pl.rollTemps = 0.25, () -> pl.rollTemps = 0));
+            g.addView(tenu("ROLL ½", () -> pl.rollTemps = 0.5, () -> pl.rollTemps = 0));
+            HorizontalScrollView hg = new HorizontalScrollView(a); hg.addView(g); vue.addView(hg);
+            LinearLayout mc = Outils.ligne(a);
+            for (int i = 0; i < 4; i++) {
+                final int k = i;
+                moments[i] = new BoutonNeon(a, "♥" + (i + 1), Neon.JAUNE).action(() -> {
+                    if (pl.piste == null) return;
+                    if (pl.moments[k] < 0) pl.moments[k] = pl.piste.caleSurTemps(pl.position());
+                    else { pl.sauter(pl.moments[k]); }
+                }).actionLongue(() -> pl.moments[k] = -1);
+                mc.addView(moments[i], Outils.poids(1));
+            }
+            vue.addView(mc);
+        }
 
         tempo = new Curseur(a, L.t("Tempo %"), false, -pl.plageTempo * 100, pl.plageTempo * 100, 0, coul).format("%+.2f")
                 .ecouteur(v -> { pl.tempo = 1 + v / 100.0; });
@@ -68,6 +96,17 @@ final class BlocPlatine {
         vue.addView(k);
     }
 
+    /** Bouton actif seulement tant qu'on le tient (roll). */
+    private BoutonNeon tenu(String t, Runnable appui, Runnable relache) {
+        return new BoutonNeon(a, t, Neon.VIOLET) {
+            @Override public boolean onTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { getParent().requestDisallowInterceptTouchEvent(true); appui.run(); allume(true); }
+                else if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { relache.run(); allume(false); }
+                return true;
+            }
+        };
+    }
+
     private BoutonNeon poussee(String t, double v) {
         BoutonNeon b = new BoutonNeon(a, t, coul) {
             @Override public boolean onTouchEvent(MotionEvent e) {
@@ -80,8 +119,11 @@ final class BlocPlatine {
         return b;
     }
 
+    private Piste dernierePiste;
     void rafraichir() {
-        Piste p = pl.piste; String ch = a.moteur.etatChargement[n];
+        Piste p = pl.piste;
+        if (p != dernierePiste) { dernierePiste = p; java.util.Arrays.fill(pl.moments, -1); } // nouveau morceau = moments clés vides
+        String ch = a.moteur.etatChargement[n];
         String t;
         if (ch != null) t = (n + 1) + " · " + ch;
         else if (p == null) t = (n + 1) + " · " + L.t("vide — touche ici pour charger un morceau");
@@ -95,5 +137,6 @@ final class BlocPlatine {
         lecture.texte(pl.lecture ? "❚❚" : "▶"); lecture.allume(pl.lecture);
         cote.texte(pl.cote == Platine.Cote.AUCUN ? "–" : pl.cote.name());
         boucle.allume(pl.boucle);
+        for (int i = 0; i < 4; i++) if (moments[i] != null) moments[i].allume(pl.moments[i] >= 0);
     }
 }

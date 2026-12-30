@@ -27,6 +27,14 @@ public final class Platine {
     public volatile double boucleDebut = -1, boucleFin = -1;
     public volatile boolean boucle;
     public volatile float niveau;                  // vu-mètre
+    /** 4 moments clés (hot cues), en trames ; -1 = vide. */
+    public final double[] moments = {-1, -1, -1, -1};
+    /** Coups de platine : frein (le disque ralentit jusqu'à l'arrêt) et retour arrière (spinback). */
+    public enum Coup { AUCUN, FREIN, RETOUR }
+    private volatile Coup coup = Coup.AUCUN; private double coupMul = 1, coupPas;
+    /** Roll : tant qu'il est tenu, rejoue en boucle une fraction de temps ; au relâché, le morceau reprend où il en serait (rien de décalé). */
+    public volatile double rollTemps = 0;
+    private double rollDebut = -1, rollFantome;
 
     public final Egaliseur3 eq = new Egaliseur3(Piste.FE);
     public final FiltreDJ filtre = new FiltreDJ(Piste.FE);
@@ -42,6 +50,10 @@ public final class Platine {
 
     public double position() { return pos; }
     public void sauter(double trames) { demandeSaut = Math.max(0, trames); }
+
+    /** Lance un coup de frein ou un retour arrière (le morceau s'arrête à la fin). */
+    public void coup(Coup c) { if (piste != null && lecture) coup = c; }
+    public Coup coupEnCours() { return coup; }
 
     /** Vitesse réelle de lecture. */
     public double vitesse() { return tempo * (1 + poussee); }
@@ -72,18 +84,37 @@ public final class Platine {
         double v = vitesse();
         short[] d = p.pcm; int max = p.trames - 2;
         double bd = boucleDebut, bf = boucleFin; boolean bcl = boucle && bd >= 0 && bf > bd;
+        // Coups de platine : préparés une fois au début du coup.
+        Coup cp = coup; boolean coupActif = cp != Coup.AUCUN;
+        if (cp != Coup.AUCUN && coupPas == 0) {
+            if (cp == Coup.FREIN) { coupMul = 1; coupPas = -1.0 / (1.1 * Piste.FE); }       // arrêt en ~1,1 s
+            else { coupMul = -3; coupPas = 3.0 / (1.4 * Piste.FE); }                       // recule vite puis s'arrête en ~1,4 s
+        }
+        // Roll : début et fin.
+        double rt = rollTemps, rollLong = rt > 0 && p.bpm > 0 ? rt * p.tramesParTemps() : 0;
+        if (rollLong > 0 && rollDebut < 0) { rollDebut = pos; rollFantome = pos; }
+        else if (rollLong <= 0 && rollDebut >= 0) { pos = rollFantome; rollDebut = -1; }
         for (int i = 0; i < n; i++) {
             if (bcl && pos >= bf) pos = bd + (pos - bf);
-            if (pos >= max || pos < 0) { l[i] = r[i] = 0; continue; }
-            int i0 = (int) pos; double f = pos - i0;
-            // interpolation d'Hermite (4 points) : propre même avec un tempo modifié
-            int im = Math.max(0, i0 - 1), i1 = i0 + 1, i2 = Math.min(max + 1, i0 + 2);
-            l[i] = (float) (hermite(d[2 * im], d[2 * i0], d[2 * i1], d[2 * i2], f) / 32768.0);
-            r[i] = (float) (hermite(d[2 * im + 1], d[2 * i0 + 1], d[2 * i1 + 1], d[2 * i2 + 1], f) / 32768.0);
-            pos += v;
+            if (rollDebut >= 0) { rollFantome += v; if (pos >= rollDebut + rollLong) pos -= rollLong; }
+            if (pos >= max || pos < 0) { l[i] = r[i] = 0; if (pos < 0) pos = 0; if (cp == Coup.AUCUN) continue; }
+            else {
+                int i0 = (int) pos; double f = pos - i0;
+                // interpolation d'Hermite (4 points) : propre même avec un tempo modifié
+                int im = Math.max(0, i0 - 1), i1 = i0 + 1, i2 = Math.min(max + 1, i0 + 2);
+                l[i] = (float) (hermite(d[2 * im], d[2 * i0], d[2 * i1], d[2 * i2], f) / 32768.0);
+                r[i] = (float) (hermite(d[2 * im + 1], d[2 * i0 + 1], d[2 * i1 + 1], d[2 * i2 + 1], f) / 32768.0);
+            }
+            if (cp != Coup.AUCUN) {
+                pos += v * coupMul; coupMul += coupPas;
+                if ((cp == Coup.FREIN && coupMul <= 0) || (cp == Coup.RETOUR && coupMul >= 0)) {
+                    for (int k = i + 1; k < n; k++) l[k] = r[k] = 0;
+                    lecture = false; coup = Coup.AUCUN; coupPas = 0; coupMul = 1; cp = Coup.AUCUN; break;
+                }
+            } else pos += v;
         }
         if (pos >= max) lecture = false;
-        double rapport = Math.pow(2, tonaliteDemiTons / 12.0) * (verrouTonalite ? 1.0 / v : 1.0);
+        double rapport = Math.pow(2, tonaliteDemiTons / 12.0) * (verrouTonalite && !coupActif ? 1.0 / v : 1.0); // pendant un coup, le son descend comme un vrai disque
         tonalite.traiter(l, r, n, rapport);
         eq.traiter(l, r, n);
         filtre.traiter(l, r, n);

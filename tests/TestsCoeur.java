@@ -168,6 +168,27 @@ public class TestsCoeur {
             catch (Throwable th) { plantages++; if (premier.isEmpty()) premier = (essai % 3) + " " + th; }
         }
         verifier(plantages == 0, "3000 fichiers MIDI/ONNX/langue abîmés : " + plantages + " plantage(s) " + premier);
+        // 6. Coups de platine et roll (1.4)
+        {
+            short[] pcm = new short[2 * 44100 * 20]; for (int i = 0; i < pcm.length / 2; i++) { short v = (short) (8000 * Math.sin(i * 0.05)); pcm[2 * i] = v; pcm[2 * i + 1] = v; }
+            Piste ps = new Piste(pcm, "test", "t"); ps.bpm = 120; ps.premierTemps = 0;
+            Platine pf = new Platine(0); pf.piste = ps; pf.lecture = true; float[] l6 = new float[512], r6 = new float[512];
+            for (int k6 = 0; k6 < 20; k6++) pf.calculer(l6, r6, 512);
+            pf.coup(Platine.Coup.FREIN); int blocs = 0;
+            while (pf.lecture && blocs < 400) { pf.calculer(l6, r6, 512); blocs++; }
+            double sec = blocs * 512 / 44100.0;
+            verifier(!pf.lecture && sec > 0.9 && sec < 1.4, String.format("frein : arrêt en %.2f s", sec));
+            pf.lecture = true; pf.sauter(44100 * 5); pf.calculer(l6, r6, 512); double avant = pf.position();
+            pf.coup(Platine.Coup.RETOUR); blocs = 0;
+            while (pf.lecture && blocs < 400) { pf.calculer(l6, r6, 512); blocs++; }
+            verifier(!pf.lecture && pf.position() < avant, String.format("retour arrière : recule (%.0f → %.0f) puis s'arrête", avant, pf.position()));
+            pf.lecture = true; pf.sauter(44100 * 2); pf.calculer(l6, r6, 512); double p0 = pf.position();
+            pf.rollTemps = 0.25; double maxRoll = 0;
+            for (int k6 = 0; k6 < 100; k6++) { pf.calculer(l6, r6, 512); maxRoll = Math.max(maxRoll, pf.position()); }
+            pf.rollTemps = 0; pf.calculer(l6, r6, 512);
+            double attendu = p0 + 101 * 512, quart = 0.25 * ps.tramesParTemps();
+            verifier(maxRoll <= p0 + 512 + quart + 2 && Math.abs(pf.position() - attendu) < 2, String.format("roll ¼ : reste dans ¼ de temps puis reprend en place (écart %.1f trames)", pf.position() - attendu));
+        }
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);
     }
