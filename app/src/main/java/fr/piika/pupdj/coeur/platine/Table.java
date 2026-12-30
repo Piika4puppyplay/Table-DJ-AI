@@ -35,6 +35,9 @@ public final class Table {
             float gf = (float) g;
             for (int i = 0; i < n; i++) { l[i] += tl[i] * gf; r[i] += tr[i] * gf; }
         }
+        Platine meneuse = meneuse();
+        double tps = meneuse == null ? Double.NaN : meneuse.tempsEcoules();
+        launchpad.horloge(Double.isNaN(tps) ? Double.NaN : tps * 4);
         launchpad.mixer(l, r, n);
         eq10.traiter(l, r, n);
         stereo.traiter(l, r, n);

@@ -10,7 +10,7 @@ import fr.piika.pupdj.coeur.platine.Launchpad;
 
 /** Launchpad 4×4 personnalisable : toucher = jouer ; appui long = régler le pad. */
 public final class PageLaunchpad implements Page {
-    private final MainActivity a; private final View vue; private final BoutonNeon[] pads = new BoutonNeon[Launchpad.PADS];
+    private final MainActivity a; private final View vue; private BoutonNeon jam; private TextView etatIA; private final BoutonNeon[] pads = new BoutonNeon[Launchpad.PADS];
     private static final int[] COULEURS = {Neon.CYAN, Neon.ROSE, Neon.VERT, Neon.JAUNE, Neon.VIOLET, Neon.ROUGE};
 
     public PageLaunchpad(MainActivity a) {
@@ -31,6 +31,23 @@ public final class PageLaunchpad implements Page {
         Curseur v = new Curseur(a, L.t("Volume des pads"), false, 0, 1, 0.8, Neon.JAUNE).ecouteur(x -> lp.volumeGeneral = x); v.valeur(lp.volumeGeneral);
         b.addView(v, Outils.poids(1));
         c.addView(b);
+        c.addView(Outils.titre(a, L.t("IA DU LAUNCHPAD"), Neon.VIOLET));
+        LinearLayout ia = Outils.ligne(a);
+        BoutonNeon cal = new BoutonNeon(a, L.t("Calage sur le temps"), Neon.VIOLET); cal.allume(lp.calage);
+        cal.action(() -> { lp.calage = !lp.calage; cal.allume(lp.calage); });
+        jam = new BoutonNeon(a, L.t("Jam IA"), Neon.VERT);
+        jam.action(() -> { if (!lp.jamIA && !lp.ia.saitQuelqueChose()) { a.message(L.t("L'IA n'a pas encore assez écouté : joue des pads sur au moins 2 mesures pendant qu'un morceau tourne.")); return; } lp.jamIA = !lp.jamIA; });
+        Potard au = new Potard(a, L.t("Audace"), 0.2, 2, 1, Neon.VIOLET).format("%.1f").ecouteur(x -> lp.audaceIA = x); au.valeur(lp.audaceIA);
+        ia.addView(cal); ia.addView(jam); ia.addView(au);
+        ia.addView(new BoutonNeon(a, L.t("Exporter (ONNX)"), Neon.VIOLET).action(() -> a.creerFichier("launchpad-ia.onnx", "application/octet-stream", u -> {
+            try { a.ecrireUri(u, lp.ia.versOnnx()); a.message(L.t("Modèle exporté au format ONNX.")); } catch (java.io.IOException e) { a.message(e.getMessage()); } })));
+        ia.addView(new BoutonNeon(a, L.t("Importer (ONNX)"), Neon.VIOLET).action(() -> a.ouvrirFichier(new String[]{"application/octet-stream", "*/*"}, u -> {
+            try { lp.ia = fr.piika.pupdj.coeur.ia.LaunchpadIA.depuisOnnx(a.lireUri(u, 1 << 20)); a.moteur.sauverIA(); a.message(L.t("Modèle importé.")); }
+            catch (java.io.IOException e) { a.message(L.t("Modèle refusé :") + " " + e.getMessage()); } })));
+        ia.addView(new BoutonNeon(a, L.t("Oublier"), Neon.ROUGE).action(() -> a.confirmer(L.t("Effacer ce que l'IA du launchpad a appris ?"), L.t("Pense à exporter le modèle avant si tu veux le garder."), () -> { lp.jamIA = false; lp.ia.oublier(); a.moteur.sauverIA(); })));
+        HorizontalScrollView hi = new HorizontalScrollView(a); hi.addView(ia); c.addView(hi);
+        etatIA = Outils.texte(a, "", Neon.GRIS, 11); c.addView(etatIA);
+        c.addView(Outils.texte(a, L.t("L'IA apprend à quel moment de la mesure tu tapes chaque pad (quand un morceau avec tempo joue). En Jam IA, elle joue les pads avec toi dans ton style, toujours calés sur le temps. Elle ne touche jamais aux pads en boucle."), Neon.GRIS, 11));
         vue = Outils.defilant(a, c);
     }
 
@@ -57,5 +74,8 @@ public final class PageLaunchpad implements Page {
             pads[i].texte(n == null ? "·" : (lp.enBoucle[i] ? "⟲ " : "") + n);
             pads[i].allume(lp.joue(i));
         }
+        jam.allume(lp.jamIA);
+        String e = String.format(L.t("Mesures écoutées :") + " %.0f", lp.ia.mesuresEcoutees) + (a.moteur.table.bpmGeneral() > 0 ? "" : " · " + L.t("aucun tempo ne joue : l'IA n'écoute pas et le calage est en pause"));
+        if (!e.contentEquals(etatIA.getText())) etatIA.setText(e);
     }
 }

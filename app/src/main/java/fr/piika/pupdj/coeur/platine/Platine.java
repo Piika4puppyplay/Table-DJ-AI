@@ -49,6 +49,12 @@ public final class Platine {
     /** Tempo joué (BPM du morceau × vitesse). */
     public double bpmJoue() { Piste p = piste; return p == null ? 0 : p.bpm * vitesse(); }
 
+    /** Nombre de temps écoulés depuis le premier temps (peut être négatif). NaN si tempo inconnu. */
+    public double tempsEcoules() {
+        Piste p = piste; if (p == null || p.bpm <= 0) return Double.NaN;
+        return (pos - p.premierTemps) / p.tramesParTemps();
+    }
+
     /** Phase dans le temps courant : 0..1. */
     public double phaseTemps() {
         Piste p = piste; if (p == null || p.bpm <= 0) return 0;

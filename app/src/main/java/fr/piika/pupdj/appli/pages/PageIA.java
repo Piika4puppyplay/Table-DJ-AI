@@ -19,7 +19,7 @@ import java.util.*;
  * enchaînements). Tout se passe sur le téléphone : aucune connexion internet.
  */
 public final class PageIA implements Page {
-    private final MainActivity a; private final View vue; private final TextView etat, etatMix;
+    private final MainActivity a; private final View vue; private final TextView etat, etatMix; private TextView etatAuto;
     private volatile String travail = ""; private volatile boolean arreter;
     private int mesures = 4; private double temperature = 0.9; private boolean dansLaTonalite = true, grosseCaisse = true;
     private volatile int[] derniereIdee; private volatile double bpmIdee = 128;
@@ -35,6 +35,12 @@ public final class PageIA implements Page {
         l1.addView(new BoutonNeon(a, L.t("Apprendre d'un MIDI"), Neon.VIOLET).action(this::apprendreMidi));
         l1.addView(new BoutonNeon(a, L.t("Stop"), Neon.ROUGE).action(() -> arreter = true));
         c.addView(defile(l1));
+        LinearLayout la = Outils.ligne(a);
+        BoutonNeon auto = new BoutonNeon(a, L.t("Apprendre pendant le mix"), Neon.VERT); auto.allume(a.moteur.auto.actif);
+        auto.action(() -> { a.moteur.auto.actif(!a.moteur.auto.actif); auto.allume(a.moteur.auto.actif); });
+        la.addView(auto); etatAuto = Outils.texte(a, "", Neon.GRIS, 11); la.addView(etatAuto);
+        c.addView(la);
+        c.addView(Outils.texte(a, L.t("Allumé : chaque morceau qui joue au moins 90 secondes dans ton mix, ou que tu notes 👍, est écouté une fois en arrière-plan et ses mélodies sont apprises."), Neon.GRIS, 11));
         c.addView(Outils.texte(a, L.t("Amorçage = mélodies générées par des règles (gammes, arpèges, lignes acid), pas de vraie musique copiée. Apprendre d'une platine marche le mieux sur une mélodie claire (lead, piano, voix)."), Neon.GRIS, 11));
 
         c.addView(Outils.titre(a, L.t("INVENTER"), Neon.VIOLET));
@@ -189,5 +195,7 @@ public final class PageIA implements Page {
         if (!t.contentEquals(etat.getText())) etat.setText(t);
         String m = L.t("Notes reçues :") + " " + a.moteur.memoire.notesRecues + " · " + L.t("au départ : règles de DJ (tempo proche, tonalités voisines Camelot, style selon l'écart).");
         if (!m.contentEquals(etatMix.getText())) etatMix.setText(m);
+        String au = " " + a.moteur.auto.nombreAppris() + " " + L.t("morceaux appris en mixant") + (a.moteur.auto.dernier.isEmpty() ? "" : " · " + a.moteur.auto.dernier);
+        if (!au.contentEquals(etatAuto.getText())) etatAuto.setText(au);
     }
 }

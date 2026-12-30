@@ -28,6 +28,7 @@ public final class Moteur {
     public volatile ReseauMelodie melodie;
     public volatile MemoireMix memoire;
     public volatile Corpus corpus;
+    public final ApprentissageAuto auto;
     public final ExecutorService travail = Executors.newSingleThreadExecutor();
     public final ExecutorService ia = Executors.newSingleThreadExecutor();
     private final Context ctx; private Thread fil; private volatile boolean marche;
@@ -39,6 +40,8 @@ public final class Moteur {
         ctx = c;
         melodie = chargerMelodie(); memoire = chargerMemoire();
         try (InputStream in = new FileInputStream(fichier("corpus.txt"))) { corpus = Corpus.lire(in); } catch (IOException e) { corpus = new Corpus(); }
+        try { table.launchpad.ia = fr.piika.pupdj.coeur.ia.LaunchpadIA.depuisOnnx(lire(fichier("launchpad_ia.onnx"))); } catch (Exception ignore) { }
+        auto = new ApprentissageAuto(this, c);
         demarrer();
     }
 
@@ -53,6 +56,7 @@ public final class Moteur {
     public synchronized void sauverIA() {
         try {
             ecrireSur(fichier("melodie.onnx"), melodie.versOnnx()); ecrireSur(fichier("memoire_mix.onnx"), memoire.versOnnx());
+            ecrireSur(fichier("launchpad_ia.onnx"), table.launchpad.ia.versOnnx());
             ByteArrayOutputStream o = new ByteArrayOutputStream(); corpus.ecrire(o); ecrireSur(fichier("corpus.txt"), o.toByteArray());
         } catch (IOException ignore) { }
     }

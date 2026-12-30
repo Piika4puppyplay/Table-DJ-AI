@@ -79,15 +79,40 @@ public class TestsCoeur {
         verifier(Math.abs(tb.platines[1].bpmJoue() - 128) < 0.01, "platine 2 calée à " + tb.platines[1].bpmJoue() + " BPM");
         verifier(max <= 1.0, "limiteur : crête " + max);
         verifier(Files.size(sortie.resolve("mix.wav")) > 44 + 44100 * 4 * 15, "enregistrement WAV écrit (" + Files.size(sortie.resolve("mix.wav")) + " octets)");
+        // 5 bis. IA du launchpad : apprend « pad 0 sur chaque temps, pad 1 sur les contretemps », puis joue pareil
+        Launchpad lpd = new Launchpad();
+        Piste clic = Synthe.rendre(new int[]{Melodie.jetonNote(60)}, 128, false, "clic");
+        lpd.sons[0] = clic; lpd.sons[1] = clic; lpd.sons[2] = clic;
+        for (long pas = 0; pas < 16 * 8; pas++) {
+            lpd.horloge(pas + 0.1);
+            if (pas % 4 == 0) lpd.frapper(0);
+            if (pas % 4 == 2) lpd.frapper(1);
+        }
+        lpd.horloge(16 * 8 + 0.1);
+        verifier(lpd.ia.probabilite(0, 4) > 0.9 && lpd.ia.probabilite(1, 6) > 0.9 && lpd.ia.probabilite(0, 6) == 0 && lpd.ia.probabilite(2, 0) == 0,
+                "IA launchpad : apprend pad 1 sur les temps, pad 2 sur les contretemps (" + lpd.ia.mesuresEcoutees + " mesures)");
+        java.util.Random rh = new java.util.Random(1); boolean[] dispo = {true, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false};
+        int faux = 0, justes = 0;
+        for (int rep = 0; rep < 64; rep++) for (int st = 0; st < 16; st++) {
+            int m = lpd.ia.choisir(st, 1.0, dispo, rh);
+            if ((m & 1) != 0) { if (st % 4 == 0) justes++; else faux++; }
+            if ((m & 2) != 0) { if (st % 4 == 2) justes++; else faux++; }
+            if ((m & 4) != 0) faux++;
+        }
+        verifier(faux == 0 && justes > 400, "Jam IA : joue seulement aux pas appris (" + justes + " frappes justes, " + faux + " fausses)");
+        LaunchpadIA lpr = LaunchpadIA.depuisOnnx(lpd.ia.versOnnx());
+        verifier(Math.abs(lpr.probabilite(0, 4) - lpd.ia.probabilite(0, 4)) < 1e-6, "IA launchpad : ONNX relu à l'identique");
+        Files.write(sortie.resolve("launchpad.onnx"), lpd.ia.versOnnx());
+
         // 6. Fichiers hostiles : octets abîmés au hasard → refus propre (IOException), jamais de plantage
         Random h = new Random(99); int plantages = 0; String premier = "";
         for (int essai = 0; essai < 3000; essai++) {
-            byte[] base = essai % 3 == 0 ? mid : essai % 3 == 1 ? onnx : "# nom: X\nLecture = Play\n".getBytes();
+            byte[] base = essai % 3 == 0 ? mid : essai % 3 == 1 ? (essai % 2 == 0 ? onnx : lpd.ia.versOnnx()) : "# nom: X\nLecture = Play\n".getBytes();
             byte[] b = Arrays.copyOf(base, h.nextInt(base.length + 1));
             for (int q = 0, n = 1 + h.nextInt(8); q < n && b.length > 0; q++) b[h.nextInt(b.length)] = (byte) h.nextInt(256);
             try {
                 if (essai % 3 == 0) Midi.lire(b);
-                else if (essai % 3 == 1) ReseauMelodie.depuisOnnx(b);
+                else if (essai % 3 == 1) { if (essai % 2 == 0) ReseauMelodie.depuisOnnx(b); else LaunchpadIA.depuisOnnx(b); }
                 else fr.piika.pupdj.coeur.langue.L.lire(new java.io.ByteArrayInputStream(b), "x");
             } catch (java.io.IOException ok) { }
             catch (Throwable th) { plantages++; if (premier.isEmpty()) premier = (essai % 3) + " " + th; }

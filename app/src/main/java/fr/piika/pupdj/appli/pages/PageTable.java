@@ -113,6 +113,8 @@ public final class PageTable implements Page {
         float[] x = dernierEnchainement;
         if (x == null) { a.message(L.t("Aucun enchaînement terminé à noter.")); return; }
         a.moteur.memoire.apprendre(x, v); dernierEnchainement = null; a.moteur.sauverIA(); maj();
+        // 👍 : les deux morceaux de l'enchaînement plaisent → l'IA mélodie les écoute aussi.
+        if (v > 0.5) { a.moteur.auto.demander(a.moteur.table.platines[source].piste); a.moteur.auto.demander(a.moteur.table.platines[cible].piste); }
         a.message(L.t("Merci ! L'IA a retenu ta note."));
     }
 
