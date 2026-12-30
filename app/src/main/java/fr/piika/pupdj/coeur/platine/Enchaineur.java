@@ -34,6 +34,9 @@ public final class Enchaineur {
 
     /** Passer par le crossfader quand les deux platines sont en A et en B. */
     public volatile boolean auCrossfader = true;
+    /** Le prochain enchaînement finit sur un drop : montée automatique (remise à false à chaque lancement manuel). */
+    public volatile boolean monteeAuDrop;
+    private boolean montee;
     private boolean parCrossfader; private double xS, xT;
 
     public Enchaineur(Table table) { this.table = table; }
@@ -74,11 +77,13 @@ public final class Enchaineur {
         xS = s.cote == Platine.Cote.A ? -1 : 1; xT = -xS;
         etat = "Attente du temps…";
         juge.reinitialiser();
+        montee = monteeAuDrop; monteeAuDrop = false;
         actif = true;
         return null;
     }
 
-    public synchronized void annuler() { if (actif) terminer(true); }
+    public synchronized void annuler() { if (actif) { if (montee && demarre) table.montee.annuler(); terminer(true); } }
+    private double st() { return duree / (s.piste.tramesParTemps() / s.vitesse()); }
 
     /** Fil audio : fait avancer l'automatisme de n trames. */
     void avancer(int n) {
@@ -91,6 +96,7 @@ public final class Enchaineur {
             if (parCrossfader) { table.crossfader = xS; t.gainAuto = 1; }
             else { s.cote = Platine.Cote.AUCUN; t.cote = Platine.Cote.AUCUN; }
             t.lecture = true;
+            if (montee) table.montee.lancer(table.horloge + st(), Math.min(8, st()));
             if (style == Style.AGRESSIF) { s.echo.actif = true; s.echo.temps = 0.5; s.echo.retour = 0.55; }
             etat = style.name();
         }

@@ -36,7 +36,7 @@ final class PanneauLumieres {
         vue.addView(defile(l1));
         LinearLayout l2 = Outils.ligne(a);
         l2.addView(new BoutonNeon(a, "🪩 " + L.t("Plein écran DISCOTHÈQUE"), Neon.VIOLET).action(a::discotheque));
-        l2.addView(choix(L.t("Strobo max"), new int[]{2, 4, 6, 8}, (int) r.stroboMax, " " + L.t("flashs/s"), v -> r.stroboMax = v));
+        l2.addView(choixStrobo());
         l2.addView(choix(L.t("Intensité"), new int[]{25, 50, 80, 100}, (int) Math.round(r.intensite * 100), " %", v -> r.intensite = v / 100.0));
         vue.addView(defile(l2));
 
@@ -51,7 +51,7 @@ final class PanneauLumieres {
         l3.addView(choix(L.t("DMX fumée"), adr, r.adresseFumee, "", v -> r.adresseFumee = v));
         vue.addView(defile(l3));
         etat = Outils.texte(a, "", Neon.CYAN, 11); vue.addView(etat);
-        vue.addView(Outils.texte(a, L.t("Tout est éteint au départ (batterie). L'IA gère : couleurs froides au calme, une couleur par mesure qui pulse sur la grosse caisse, strobo qui accélère pendant la montée d'un enchaînement, rafale de flashs au drop, et une courte bouffée de fumée (jamais deux en moins de 90 s). Sans l'IA, le RGB suit simplement le rythme et le strobo se tient à la main dans le plein écran. Matériel : boîtier DMX USB type ENTTEC Pro branché en USB-C (projecteur RGB sur 3 canaux, fumée sur 1 canal) et écran en plus (HDMI, USB-C ou sans fil) pour les visuels. Pas encore essayé avec du vrai matériel. ⚠ Les flashs rapides peuvent gêner les personnes sensibles (épilepsie) : 8 flashs par seconde au plus."), Neon.GRIS, 11));
+        vue.addView(Outils.texte(a, L.t("Tout est éteint au départ (batterie). L'IA gère : couleurs froides au calme, une couleur par mesure qui pulse sur la grosse caisse, strobo qui accélère pendant la montée d'un enchaînement, rafale de flashs au drop, et une courte bouffée de fumée (jamais deux en moins de 90 s). Sans l'IA, le RGB suit simplement le rythme et le strobo se tient à la main dans le plein écran. Matériel : boîtier DMX USB type ENTTEC Pro branché en USB-C (projecteur RGB sur 3 canaux, fumée sur 1 canal) et écran en plus (HDMI, USB-C ou sans fil) pour les visuels. Pas encore essayé avec du vrai matériel. ⚠ Les flashs peuvent déclencher une crise chez les personnes photosensibles (épilepsie) : 3 flashs par seconde au plus par défaut (seuil des règles d'accessibilité). Plus rapide seulement après un avertissement, et jamais plus de 8."), Neon.GRIS, 11));
         maj = new Runnable() { public void run() { if (vue.isAttachedToWindow()) { majEtat(); vue.postDelayed(this, 1000); } } };
         vue.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
             public void onViewAttachedToWindow(android.view.View v) { lu.chercherMateriel(); vue.post(maj); }
@@ -100,5 +100,20 @@ final class PanneauLumieres {
         b.action(() -> a.choisir(nom, t, i -> { s.v(valeurs[i]); b.texte(nom + "\n" + valeurs[i] + unite); a.moteur.lumieres.sauver(); }));
         return b;
     }
+    /** Vitesse du strobo : jusqu'à 3 flashs/s sans question ; au-dessus, avertissement à accepter. */
+    private BoutonNeon choixStrobo() {
+        var r = a.moteur.lumieres.reglages; int[] v = {1, 2, 3, 4, 6, 8}; String nom = L.t("Strobo max"), u = " " + L.t("flashs/s");
+        BoutonNeon b = new BoutonNeon(a, nom + "\n" + (int) r.stroboMax + u, Neon.JAUNE);
+        String[] t = new String[v.length]; for (int i = 0; i < v.length; i++) t[i] = v[i] + u + (v[i] > 3 ? " ⚠" : "");
+        b.action(() -> a.choisir(nom, t, i -> {
+            Runnable ok = () -> { r.stroboMax = v[i]; b.texte(nom + "\n" + v[i] + u); a.moteur.lumieres.sauver(); };
+            if (v[i] <= ReglagesLumiere.STROBO_SUR) ok.run();
+            else a.confirmer("⚠ " + L.t("Flashs rapides : risque pour la santé"),
+                    L.t("Au-dessus de 3 flashs par seconde, les flashs peuvent déclencher une crise chez les personnes photosensibles (épilepsie), surtout en plein écran et dans le noir. Ne l'utilise que si toutes les personnes présentes sont prévenues. Continuer ?"),
+                    () -> { a.moteur.lumieres.accepterStroboRapide(); ok.run(); });
+        }));
+        return b;
+    }
+
     private HorizontalScrollView defile(LinearLayout l) { HorizontalScrollView h = new HorizontalScrollView(a); h.addView(l); return h; }
 }

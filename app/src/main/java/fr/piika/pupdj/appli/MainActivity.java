@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
         moteur = Moteur.de(this);
         boolean premiereFois = !Moteur.dejaRestaure; Moteur.dejaRestaure = true;
         ecranFestival = new EcranFestival(this, moteur);
+        moteur.midi.surChangement = this::construire;
         construire();
         moteur.journal.ecouteur = e -> { if (e.niveau != fr.piika.pupdj.coeur.journal.Journal.Niveau.INFO) ui.post(() -> message("⚠ " + e.domaine + " : " + e.message)); };
         if (premiereFois) restaurer();
@@ -111,7 +112,7 @@ public class MainActivity extends Activity {
         String x = s.toString(); if (!x.contentEquals(barreEtat.getText())) barreEtat.setText(x);
     }
 
-    @Override protected void onDestroy() { if (ecranFestival != null) ecranFestival.fermer(); if (moteur != null && moteur.avis.demandeur != null) moteur.avis.demandeur = null; super.onDestroy(); }
+    @Override protected void onDestroy() { if (moteur != null) moteur.midi.surChangement = null; if (ecranFestival != null) ecranFestival.fermer(); if (moteur != null && moteur.avis.demandeur != null) moteur.avis.demandeur = null; super.onDestroy(); }
 
     @Override protected void onResume() { super.onResume(); ui.post(tic); stopService(new Intent(this, ServiceLecture.class)); }
     @Override protected void onPause() {
@@ -140,7 +141,25 @@ public class MainActivity extends Activity {
         try { startActivityForResult(i, code); } catch (Exception e) { attentes.remove(code); message(L.t("Aucun sélecteur de fichiers sur ce téléphone.")); }
     }
 
+    private java.util.function.Consumer<String> dictee;
+    /** Dictée : la reconnaissance vocale du téléphone (hors ligne si elle le permet) ; l'appli n'a pas Internet. */
+    public void dicter(java.util.function.Consumer<String> suite) {
+        Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, L.t("Parle à l'IA DJ…"));
+        dictee = suite;
+        try { startActivityForResult(i, 99); } catch (Exception e) { dictee = null; message(L.t("Pas de dictée sur ce téléphone : écris la commande.")); }
+    }
+
     @Override protected void onActivityResult(int code, int res, Intent d) {
+        if (code == 99) {
+            var s = dictee; dictee = null;
+            java.util.ArrayList<String> r = d == null ? null : d.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (s != null && res == RESULT_OK && r != null && !r.isEmpty()) s.accept(r.get(0));
+            return;
+        }
         SurUri s = attentes.remove(code);
         if (s == null || res != RESULT_OK || d == null || d.getData() == null) return;
         Uri u = d.getData();

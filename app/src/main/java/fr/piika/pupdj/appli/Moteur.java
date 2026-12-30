@@ -64,7 +64,34 @@ public final class Moteur {
         table.launchpad.ecouteurJam = (pad, pas) -> { if (pilote != null && pilote.actif) avis.padDeLIA(pad, pas); };
         pilote = new PiloteAuto(this, c);
         lumieres = new Lumieres(this, c);
+        midi = new ControleurMidi(this, c);
+        agent = new AgentCommandes(this);
+        Thread v = new Thread(this::veilleSet, "liste-du-set"); v.setDaemon(true); v.start();
         demarrer();
+    }
+
+    /** La liste des morceaux du set (avec l'heure), remplie toute seule. */
+    public final fr.piika.pupdj.coeur.ia.ListeDuSet liste = new fr.piika.pupdj.coeur.ia.ListeDuSet();
+    public ControleurMidi midi; public AgentCommandes agent;
+    Context ctx() { return ctx; }
+    private final double[] entendu = new double[4]; private final String[] sourceEntendue = new String[4];
+    /** Un morceau entre dans la liste quand on l'entend vraiment pendant 20 secondes. */
+    private void veilleSet() {
+        while (true) {
+            try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+            try {
+                for (int i = 0; i < 4; i++) {
+                    Platine p = table.platines[i]; Piste pi = p.piste;
+                    if (pi == null || pi.source.startsWith("ia:") && !pi.titre.startsWith(L.t("Labo IA"))) { entendu[i] = 0; continue; }
+                    if (!pi.source.equals(sourceEntendue[i])) { sourceEntendue[i] = pi.source; entendu[i] = 0; }
+                    if (table.gainEntendu(p) > 0.25) entendu[i] += 1; else continue;
+                    if (entendu[i] >= 20 && entendu[i] < 21) {
+                        String c = pilote.actif ? L.t("joué par l'IA") : L.t("joué à la main");
+                        liste.ajouter(pi.source, pi.titre, p.bpmJoue(), pi.tonalite, c, System.currentTimeMillis() - 20_000);
+                    }
+                }
+            } catch (Throwable ignore) { }
+        }
     }
 
     private File fichier(String nom) { return new File(ctx.getFilesDir(), nom); }

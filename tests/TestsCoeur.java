@@ -365,6 +365,49 @@ public class TestsCoeur {
             }
             verifier(!flash2 && !fum2, "chef lumière : strobo coupé = aucun flash ; sans matériel = aucune fumée");
         }
+        // 11. 1.9 : strobo sûr par défaut, courbe d'énergie, drops, montée, commandes, liste du set
+        {
+            verifier(new fr.piika.pupdj.coeur.lumiere.ReglagesLumiere().stroboHz() == 3, "strobo : 3 flashs/s par défaut (seuil WCAG)");
+            CourbeEnergie ce = new CourbeEnergie(); ce.minutes = 60; ce.bpmDepart = 124; ce.bpmPic = 132;
+            boolean forme = ce.bpm(5) == 124 && Math.abs(ce.bpm(24) - 128) < 0.01 && ce.bpm(45) == 132 && ce.bpm(59) < 132 && ce.energie(45) > ce.energie(5) && ce.energie(59) < ce.energie(45)
+                    && ce.phase(5) == CourbeEnergie.Phase.ECHAUFFEMENT && ce.phase(45) == CourbeEnergie.Phase.PIC;
+            double bpm11 = 124; for (int s11 = 0; s11 < 60; s11++) bpm11 *= ce.facteur(bpm11, 40, 1);
+            verifier(forme && Math.abs(bpm11 - 124.6) < 0.05, String.format("courbe d'énergie : échauffement 124 → pic 132 BPM, glisse de 0,6 BPM/min au plus (%.2f après 1 min)", bpm11));
+
+            // drop repéré dans un morceau du labo, entrée calée pour qu'il tombe à la fin d'un enchaînement
+            ReseauMelodie pre11 = ReseauMelodie.depuisOnnx(Files.readAllBytes(Paths.get(System.getProperty("pupdj.racine", System.getProperty("user.dir")), "app/src/main/assets/melodie-preapprise.onnx")));
+            Compositeur.Partition pd = Compositeur.composer(pre11, longue, 128, 9, true, Compositeur.Genre.TECHNO, 96, 0.5, 3);
+            Piste md = RenduMorceau.rendre(pd, "drops", null);
+            double[] dr = Structure.drops(md); int premierDrop = -1; for (int m11 = 0; m11 < pd.mesures(); m11++) if (pd.sections[m11] == Compositeur.Section.DROP) { premierDrop = m11; break; }
+            double attenduDrop = premierDrop * 4 * md.tramesParTemps();
+            double e11 = Structure.entreeAvantDrop(md, 16);
+            verifier(dr.length >= 1 && Math.abs(dr[0] - attenduDrop) < md.tramesParTemps() * 0.5 && Math.abs(e11 - (attenduDrop - 16 * md.tramesParTemps())) < 1,
+                    String.format("drops : premier drop trouvé mesure %.0f (vraie : %d), entrée 16 temps avant", dr.length == 0 ? -1 : dr[0] / md.tramesParTemps() / 4, premierDrop));
+
+            // montée : bruit pendant 8 temps, impact pile au drop
+            Table tm = new Table(); tm.platines[0].piste = principaleP; tm.platines[0].lecture = true; tm.platines[0].volume = 0; tm.reference = tm.platines[0];
+            float[] l11 = new float[Table.BLOC], r11 = new float[Table.BLOC];
+            for (int b = 0; b < 20; b++) tm.calculer(l11, r11, Table.BLOC);
+            double finM = Math.ceil(tm.horloge) + 12; tm.montee.lancer(finM, 8);
+            double avantM = 0, pendant = 0, impact = 0; double hImpact = -1, maxBloc = 0;
+            for (int b = 0; b < 44100 * 9 / Table.BLOC; b++) {
+                double h0 = tm.horloge; tm.calculer(l11, r11, Table.BLOC);
+                double en11 = 0; for (int i = 0; i < Table.BLOC; i++) en11 += l11[i] * l11[i];
+                if (h0 < finM - 8.1) avantM += en11; else if (h0 < finM - 8) { } else if (h0 < finM - 0.06) pendant += en11; else if (h0 < finM + 1) { impact += en11; }
+                if (h0 > finM - 1 && h0 < finM + 1 && en11 > maxBloc) { maxBloc = en11; hImpact = h0; }
+            }
+            verifier(avantM < 1e-6 && pendant > 1 && impact > 1 && hImpact >= finM - 0.06 && hImpact < finM + 0.1, String.format("montée : silence avant, souffle + roulement pendant, impact pile sur le drop (temps %.2f pour %.0f ; %.2g %.2g %.2g)", hImpact, finM, avantM, pendant, impact));
+
+            String[][] cas = {{"Monte l'énergie !", "ENERGIE_PLUS"}, {"calme un peu le jeu", "ENERGIE_MOINS"}, {"fais un break", "BREAK"}, {"ralentis de 3", "TEMPO_MOINS"},
+                    {"passe au suivant", "SUIVANT"}, {"je reprends la main", "ARRETER_SET"}, {"reprends", "REPRENDRE"}, {"4 platines", "MODE_ABCD"}, {"coupe le strobo", "STROBO_OFF"},
+                    {"allume les lumières", "LUMIERES_ON"}, {"pourquoi ce morceau ?", "POURQUOI"}, {"superpose", "STYLE_SUPERPOSITION"}, {"lance le set", "LANCER_SET"}, {"blabla", "INCONNU"}};
+            int bons11 = 0; String rates = "";
+            for (String[] c11 : cas) { Commandes.Ordre o = Commandes.comprendre(c11[0]); if (o.action.name().equals(c11[1])) bons11++; else rates += " [" + c11[0] + " → " + o.action + "]"; }
+            verifier(bons11 == cas.length && Commandes.comprendre("ralentis de 3").valeur == 3, "commandes en mots : " + bons11 + "/" + cas.length + " comprises" + rates);
+
+            ListeDuSet ld = new ListeDuSet(); ld.ajouter("a", "Morceau A", 128, "8A", "IA", 0); ld.ajouter("a", "Morceau A", 128, "8A", "IA", 1); ld.ajouter("b", "Morceau B", 130, "", "", 2);
+            verifier(ld.taille() == 2 && ld.enTexte().contains("Morceau B") && ld.enTexte().contains("128.0 BPM") || ld.enTexte().contains("128,0 BPM"), "liste du set : pas de doublon, export lisible");
+        }
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);
     }

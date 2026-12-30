@@ -45,6 +45,7 @@ public final class PiloteAuto {
         r.coupesEnPleinMorceau = p.getBoolean("coupes", true); r.pausesReprises = p.getBoolean("pauses", true); r.effetsAuto = p.getBoolean("effets", true);
         r.laisserJouer = p.getBoolean("laisser", false); r.partMinimale = p.getFloat("part", 0.6f); r.padsIA = p.getBoolean("pads", true);
         r.modePlatines = p.getInt("mode", 0); r.styleImpose = p.getInt("style", -1);
+        r.courbeActive = p.getBoolean("courbe", true); r.courbe.minutes = p.getFloat("minutesSet", 60); r.courbe.hausse = p.getFloat("hausse", 8); r.calerSurDrops = p.getBoolean("drops", true); r.monteesAuto = p.getBoolean("montees", true);
         Table t = m.table; t.fonduEntree = p.getFloat("fonduE", 16); t.fonduSortie = p.getFloat("fonduS", 16);
         t.enchaineur.auCrossfader = p.getBoolean("xfader", true);
         for (Enchaineur.Style st : Enchaineur.Style.values()) st.regler(p.getInt("duree-" + st.name(), st.tempsDefaut));
@@ -56,6 +57,7 @@ public final class PiloteAuto {
                 .putBoolean("laisser", r.laisserJouer).putFloat("part", (float) r.partMinimale).putBoolean("pads", r.padsIA)
                 .apply();
         Table t = m.table; var e = pr().edit();
+        e.putBoolean("courbe", r.courbeActive).putFloat("minutesSet", (float) r.courbe.minutes).putFloat("hausse", (float) r.courbe.hausse).putBoolean("drops", r.calerSurDrops).putBoolean("montees", r.monteesAuto);
         e.putInt("mode", r.modePlatines).putInt("style", r.styleImpose).putFloat("fonduE", (float) t.fonduEntree).putFloat("fonduS", (float) t.fonduSortie)
                 .putBoolean("xfader", t.enchaineur.auCrossfader);
         for (Enchaineur.Style st : Enchaineur.Style.values()) e.putInt("duree-" + st.name(), st.temps);
@@ -68,7 +70,19 @@ public final class PiloteAuto {
     /** Nombre de morceaux trouvés dans tes dossiers. */
     public int morceaux() { return bibliotheque.size(); }
 
-    public void demarrer() { jamAvant = m.table.launchpad.jamIA; joues.clear(); enPanne.clear(); derniereLecture = 0; arme = false; chargementVers = -1; actif = true; etat = L.t("Démarrage…"); m.journal.info(L.t("Pilote auto"), L.t("Démarré.")); }
+    /** Début du set (pour la courbe d'énergie), décalage voulu par « monte l'énergie » / « calme le jeu ». */
+    private volatile long debutSet; public volatile double decalageMinutes; private volatile boolean departFixe;
+    /** Pourquoi l'IA a choisi le dernier morceau et sa façon d'enchaîner (pour « pourquoi ? »). */
+    public volatile String pourquoi = "";
+    private volatile boolean presse, ignorerAnnulation;
+    public double minutesDuSet() { return actif ? (System.currentTimeMillis() - debutSet) / 60000.0 + decalageMinutes : 0; }
+    /** « Passe au suivant » : enchaîner dès la prochaine mesure. */
+    public void passerAuSuivant() {
+        presse = true;
+        if (m.table.enchaineur.actif() && !m.table.enchaineur.demarre()) { ignorerAnnulation = true; m.table.enchaineur.annuler(); }
+    }
+
+    public void demarrer() { debutSet = System.currentTimeMillis(); decalageMinutes = 0; departFixe = false; pourquoi = ""; jamAvant = m.table.launchpad.jamIA; joues.clear(); enPanne.clear(); derniereLecture = 0; arme = false; chargementVers = -1; actif = true; etat = L.t("Démarrage…"); m.journal.info(L.t("Pilote auto"), L.t("Démarré.")); }
     /** Mix de l'IA en pause (pour écouter autre chose, un son de l'IA par exemple). */
     public volatile boolean enPause;
     private final List<Platine> gelees = new ArrayList<>(); private boolean jamPause;
@@ -95,6 +109,7 @@ public final class PiloteAuto {
 
     void enchainementFini(Platine cible, boolean annule) {
         arme = false;
+        if (annule && ignorerAnnulation) { ignorerAnnulation = false; return; }   // annulé pour passer au suivant : pas un « bof »
         if (!annule) { principale = cible; m.table.reference = cible; }
         // Annulé par toi pendant le pilote : ce morceau-là ne te plaisait pas, on en prend un autre.
         if (annule && actif && cible.piste != null) joues.add(cible.piste.source);
@@ -134,7 +149,17 @@ public final class PiloteAuto {
                 if (libre != null && (libre.piste == null || joues.contains(libre.piste.source))) { chargementCouche = libre.numero - 1; chargerSuivant(chargementCouche, joue.piste); chargementVers = -1; }
             }
         }
-        if (t.enchaineur.actif()) { etat = t.enchaineur.etat() + (arme ? " · " + L.t("enchaînement prévu") : ""); return; }
+        // Courbe d'énergie : le tempo glisse doucement vers celui du moment du set (toutes les platines ensemble,
+        // seulement quand aucun geste n'est en attente, pour que tout reste calé).
+        var co = reglages.courbe;
+        if (reglages.courbeActive && joue != null && joue.piste != null && joue.piste.bpm > 0) {
+            if (!departFixe) { co.bpmDepart = Math.round(joue.bpmJoue()); co.bpmPic = co.bpmDepart + co.hausse; departFixe = true; }
+            if (!t.enchaineur.actif() && t.automate.vide()) {
+                double f = co.facteur(joue.bpmJoue(), minutesDuSet(), 1.0);
+                if (f != 1) for (Platine p : t.platines) if (p.lecture) p.tempo *= f;
+            }
+        }
+        if (t.enchaineur.actif()) { etat = t.enchaineur.etat() + (arme ? " · " + L.t("enchaînement prévu") : "") + phaseSet(); return; }
 
         if (joue == null) {
             // Rien ne joue : lancer une platine chargée, sinon charger un premier morceau.
@@ -166,6 +191,7 @@ public final class PiloteAuto {
                 double milieu = fr.piika.pupdj.coeur.analyse.Structure.sortieMilieu(pj, reglages.partMinimale, joue.position(), hasard);
                 if (milieu > 0 && (sortie < 0 || milieu < sortie)) sortie = milieu;
             }
+            if (presse) { sortie = joue.position() + 2 * pj.tramesParTemps(); presse = false; }
             if (sortie < 0) st = Enchaineur.Style.AGRESSIF;
             joue.pointSortie = sortie >= 0 ? sortie : joue.position();
             suiv.pointEntree = ps.premierTemps;
@@ -180,12 +206,36 @@ public final class PiloteAuto {
                 if (joue.cote != cj) joue.cote = cj;
                 suiv.cote = cj == Platine.Cote.A ? Platine.Cote.B : Platine.Cote.A;
             }
+            // Drop calé : on entre juste ce qu'il faut avant le drop du suivant pour qu'il tombe à la fin du passage.
+            boolean surDrop = false;
+            if (reglages.calerSurDrops) {
+                double e = fr.piika.pupdj.coeur.analyse.Structure.entreeAvantDrop(ps, st.temps);
+                if (e >= 0) { suiv.pointEntree = e; surDrop = true; }
+            }
+            t.enchaineur.monteeAuDrop = surDrop && reglages.monteesAuto;
             String refus = t.enchaineur.lancer(joue, suiv, st);
+            if (refus == null) pourquoi = raison(pj, ps, st, d, surDrop);
             if (refus != null) { m.journal.attention(L.t("Pilote auto"), L.t("Enchaînement refusé :") + " " + refus); return; }
             arme = true;
             double reste = (joue.pointSortie - joue.position()) / joue.vitesse() / Piste.FE;
             m.journal.info(L.t("Pilote auto"), "→ « " + ps.titre + " » (" + st.name().toLowerCase(Locale.ROOT) + String.format(Locale.FRANCE, ", %.0f s)", reste));
         }
+    }
+
+    private String phaseSet() {
+        if (!reglages.courbeActive) return "";
+        var ph = reglages.courbe.phase(minutesDuSet());
+        String n = ph == fr.piika.pupdj.coeur.ia.CourbeEnergie.Phase.ECHAUFFEMENT ? L.t("échauffement") : ph == fr.piika.pupdj.coeur.ia.CourbeEnergie.Phase.MONTEE ? L.t("montée") : ph == fr.piika.pupdj.coeur.ia.CourbeEnergie.Phase.PIC ? L.t("pic") : L.t("fin du set");
+        return " · " + n + String.format(Locale.FRANCE, " (%.0f BPM visés)", reglages.courbe.bpm(minutesDuSet()));
+    }
+
+    private String raison(Piste pj, Piste ps, Enchaineur.Style st, int d, boolean surDrop) {
+        String harmo = d == 0 ? L.t("même tonalité") : d == 1 ? L.t("tonalité voisine") : d == 2 ? L.t("tonalité assez proche") : L.t("tonalité éloignée");
+        double note = m.memoire.note(fr.piika.pupdj.coeur.ia.MemoireMix.caracteristiques(pj.bpm, ps.bpm, d, st)) * 10;
+        String s = String.format(Locale.FRANCE, L.t("« %s » : %.0f BPM pour %.0f, %s, note de ma mémoire %.1f/10, style %s"), ps.titre, ps.bpm, pj.bpm, harmo, note, st.name().toLowerCase(Locale.ROOT));
+        if (surDrop) s += L.t(", et j'entre juste avant son drop pour qu'il tombe à la fin du passage");
+        if (reglages.courbeActive) s += phaseSet();
+        return s + ".";
     }
 
     /** La platine qui recevra le morceau suivant : libre, pas en geste, de préférence de l'autre côté. */
@@ -227,7 +277,8 @@ public final class PiloteAuto {
         }
         Set<String> exclus = new HashSet<>(joues);
         for (Platine p : m.table.platines) if (p.piste != null) exclus.add(p.piste.source);
-        PiloteChoix.Candidat c = PiloteChoix.suivant(m.memoire, reference == null ? 0 : reference.bpm, reference == null ? 0 : reference.tonaliteCamelot, reference != null && reference.mineur, l, exclus, hasard);
+        double vise = reglages.courbeActive && actif ? reglages.courbe.bpm(minutesDuSet()) : 0;
+        PiloteChoix.Candidat c = PiloteChoix.suivant(m.memoire, reference == null ? 0 : reference.bpm, reference == null ? 0 : reference.tonaliteCamelot, reference != null && reference.mineur, l, exclus, hasard, vise);
         if (c == null) { joues.clear(); etat = L.t("Tous les morceaux ont été joués : on recommence la liste."); return; }
         chargementVers = platine;
         m.charger(platine, Uri.parse(c.source), 0, 0, 0, null);

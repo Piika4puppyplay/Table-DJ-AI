@@ -21,6 +21,7 @@ public final class PageSetIA implements Page {
     private final BoutonNeon[] onglets = new BoutonNeon[3]; private final LinearLayout liste;
     private final BoutonNeon pause; private final LinearLayout lecteur; private TextView etatLecteur;
     private volatile CarnetAvis.Entree enEcoute;
+    private TextView reponse, titreListe, derniers; private int tailleListe = -1;
     private CarnetAvis.Liste choisie = CarnetAvis.Liste.A_ECOUTER; private int signature = -1;
     private static final CarnetAvis.Liste[] LISTES = CarnetAvis.Liste.values();
 
@@ -31,6 +32,20 @@ public final class PageSetIA implements Page {
         c.addView(lancer, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 64)));
         pause = boutonPause(a); c.addView(pause, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 50)));
         etat = Outils.texte(a, "", Neon.GRIS, 12); c.addView(etat);
+        // Parler à l'IA DJ (commandes en mots, sans LLM, hors ligne)
+        LinearLayout cmd = Outils.ligne(a);
+        EditText champ = new EditText(a); champ.setSingleLine(true); champ.setTextColor(Neon.TEXTE); champ.setHintTextColor(Neon.GRIS); champ.setTextSize(14);
+        champ.setHint(L.t("Parle à l'IA : « monte l'énergie », « fais un break »…"));
+        android.graphics.drawable.GradientDrawable fondChamp = new android.graphics.drawable.GradientDrawable(); fondChamp.setColor(Neon.PANNEAU); fondChamp.setStroke(Neon.dpi(a, 1.5f), Neon.ROSE); fondChamp.setCornerRadius(Neon.dp(a, 10));
+        champ.setBackground(fondChamp); champ.setPadding(Neon.dpi(a, 10), Neon.dpi(a, 6), Neon.dpi(a, 10), Neon.dpi(a, 6));
+        champ.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        reponse = Outils.texte(a, "", Neon.ROSE, 12);
+        Runnable envoyer = () -> { String x = champ.getText().toString().trim(); if (x.isEmpty()) return; reponse.setText("🤖 " + a.moteur.agent.executer(x)); champ.setText(""); };
+        champ.setOnEditorActionListener((v, id, ev) -> { envoyer.run(); return true; });
+        cmd.addView(champ, Outils.poids(1));
+        cmd.addView(new BoutonNeon(a, "▶", Neon.ROSE).action(envoyer));
+        cmd.addView(new BoutonNeon(a, "🎤", Neon.ROSE).action(() -> a.dicter(x -> { champ.setText(x); envoyer.run(); })));
+        c.addView(cmd); c.addView(reponse);
         c.addView(Outils.texte(a, L.t("L'IA prend tout ton dossier de musique et le mixe seule sur les 4 platines. Elle juge chaque enchaînement elle-même : parfait, elle l'apprend ; raté, elle apprend de son erreur ; si elle doute, elle te demande ton avis en bas de l'écran. Sans réponse, rien ne change : le moment attend ici."), Neon.GRIS, 11));
         LinearLayout ong = Outils.ligne(a);
         String[] noms = {L.t("À écouter"), L.t("J'ai appris seule"), L.t("Tu m'as appris")};
@@ -39,6 +54,17 @@ public final class PageSetIA implements Page {
         c.addView(ong);
         lecteur = Outils.colonne(a); c.addView(lecteur);
         liste = Outils.colonne(a); c.addView(liste);
+        // La liste du set, remplie toute seule (un morceau entendu 20 s)
+        LinearLayout ls = Outils.panneau(a, Neon.CYAN);
+        titreListe = Outils.titre(a, "", Neon.CYAN); ls.addView(titreListe);
+        derniers = Outils.texte(a, "", Neon.GRIS, 11); ls.addView(derniers);
+        LinearLayout lb = Outils.ligne(a);
+        lb.addView(new BoutonNeon(a, "💾 " + L.t("Exporter la liste"), Neon.CYAN).action(() -> {
+            String nom = "liste-du-set-" + new SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.FRANCE).format(new Date()) + ".txt";
+            a.creerFichier(nom, "text/plain", u -> { try { a.ecrireUri(u, a.moteur.liste.enTexte().getBytes("UTF-8")); a.message(L.t("Liste du set enregistrée.")); } catch (java.io.IOException e) { a.message(e.getMessage()); } });
+        }));
+        lb.addView(new BoutonNeon(a, L.t("Vider"), Neon.GRIS).action(() -> a.confirmer(L.t("Vider la liste du set ?"), L.t("La liste repart de zéro."), () -> a.moteur.liste.vider())));
+        ls.addView(lb); c.addView(ls);
         vue = Outils.defilant(a, c);
     }
 
@@ -73,6 +99,13 @@ public final class PageSetIA implements Page {
     @Override public void rafraichir() {
         var p = a.moteur.pilote; var carnet = a.moteur.avis.carnet;
         majPause(a, pause);
+        int tl = a.moteur.liste.taille();
+        if (tl != tailleListe) {
+            tailleListe = tl; titreListe.setText("📜 " + L.t("LISTE DU SET") + " (" + tl + ")");
+            var li = a.moteur.liste.lignes(); StringBuilder sb = new StringBuilder(); SimpleDateFormat hf = new SimpleDateFormat("HH:mm", Locale.FRANCE);
+            for (int i = Math.max(0, li.size() - 4); i < li.size(); i++) sb.append(hf.format(new Date(li.get(i).quand))).append("  ").append(li.get(i).titre).append('\n');
+            derniers.setText(tl == 0 ? L.t("Chaque morceau entendu au moins 20 secondes s'ajoute ici, avec l'heure.") : sb.toString().trim());
+        }
         if (enEcoute != null && etatLecteur != null) {
             var t = a.moteur.table; String el = null;
             if (t.enchaineur.demarre()) el = String.format(L.t("Enchaînement en cours : %d %%"), (int) (t.enchaineur.progression() * 100));

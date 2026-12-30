@@ -34,6 +34,14 @@ public final class PageReglages implements Page {
         p2.addView(bascule(a, L.t("Laisser jouer jusqu'au bout"), r.laisserJouer, v -> { r.laisserJouer = v; pil.sauverReglages(); }));
         p2.addView(bascule(a, L.t("Pads joués par l'IA"), r.padsIA, v -> { r.padsIA = v; pil.sauverReglages(); }));
         HorizontalScrollView hp = new HorizontalScrollView(a); hp.addView(p2); c.addView(hp);
+        LinearLayout p3 = Outils.ligne(a);
+        p3.addView(bascule(a, L.t("Courbe d'énergie du set"), r.courbeActive, v -> { r.courbeActive = v; pil.sauverReglages(); }));
+        p3.addView(duree(a, L.t("Durée du set"), new int[]{30, 45, 60, 90, 120, 180, 240}, (int) r.courbe.minutes, v -> { r.courbe.minutes = v; pil.sauverReglages(); }, " min"));
+        p3.addView(duree(a, L.t("Tempo qui monte"), new int[]{0, 4, 8, 12, 16}, (int) r.courbe.hausse, v -> { r.courbe.hausse = v; pil.sauverReglages(); }, " BPM"));
+        p3.addView(bascule(a, L.t("Drops calés"), r.calerSurDrops, v -> { r.calerSurDrops = v; pil.sauverReglages(); }));
+        p3.addView(bascule(a, L.t("Montées avant le drop"), r.monteesAuto, v -> { r.monteesAuto = v; pil.sauverReglages(); }));
+        HorizontalScrollView hp3 = new HorizontalScrollView(a); hp3.addView(p3); c.addView(hp3);
+        c.addView(Outils.texte(a, L.t("Courbe d'énergie : échauffement (20 %), montée (40 %), pic (25 %), fin (15 %) ; le tempo monte doucement (0,6 BPM par minute au plus, toutes les platines ensemble) et l'IA préfère les morceaux proches du tempo visé. Drops calés : l'IA entre dans le morceau suivant juste ce qu'il faut avant son drop pour qu'il tombe à la fin de l'enchaînement. Montées : souffle, roulement de caisse claire qui accélère et impact sur le drop."), Neon.GRIS, 11));
         c.addView(Outils.texte(a, L.t("Platines ensemble : combien de morceaux peuvent jouer en même temps (superpositions seulement si les tonalités et les tempos vont ensemble). Audace : 0 = sage, 1 = très créatif. Part jouée min. : avant une sortie en plein morceau."), Neon.GRIS, 11));
 
         c.addView(Outils.titre(a, "⏱ " + L.t("DURÉES DES FONDUS ET ENCHAÎNEMENTS"), Neon.CYAN));
@@ -61,6 +69,22 @@ public final class PageReglages implements Page {
         fo.addView(bascule(a, L.t("Onglet LABO (expérimental)"), Session.labo(a), v -> { Session.labo(a, v); a.construire(); }));
         c.addView(fo);
         c.addView(Outils.texte(a, L.t("Coupe ce dont tu ne te sers pas : le bouton et l'onglet disparaissent, rien d'autre ne change."), Neon.GRIS, 11));
+
+        // Contrôleur DJ (MIDI)
+        c.addView(Outils.titre(a, "🎛 " + L.t("CONTRÔLEUR DJ (MIDI)"), Neon.CYAN));
+        var midi = a.moteur.midi;
+        c.addView(Outils.texte(a, !midi.disponible() ? L.t("Ce téléphone ne gère pas le MIDI.") : midi.branche() ? L.t("Branché :") + " " + midi.nomControleur : L.t("Aucun contrôleur branché : branche-le en USB (ou Bluetooth MIDI), puis reviens ici."), Neon.TEXTE, 12));
+        LinearLayout lm = Outils.ligne(a);
+        for (var f : fr.piika.pupdj.appli.ControleurMidi.Fonction.values()) {
+            String t = midi.touche(f);
+            BoutonNeon b = new BoutonNeon(a, L.t(f.nom) + "\n" + (t == null ? L.t("à apprendre") : t), Neon.CYAN);
+            b.action(() -> { midi.apprendre = f; midi.apresApprentissage = () -> { b.texte(L.t(f.nom) + "\n" + midi.touche(f)); b.allume(false); a.message(L.t("Appris !")); }; b.allume(true); a.message(L.t("Bouge maintenant le bouton du contrôleur pour :") + " " + L.t(f.nom)); });
+            b.actionLongue(() -> { midi.oublier(f); b.texte(L.t(f.nom) + "\n" + L.t("à apprendre")); });
+            if (!midi.branche()) b.grise(L.t("Aucun contrôleur MIDI branché."));
+            lm.addView(b);
+        }
+        HorizontalScrollView hm = new HorizontalScrollView(a); hm.addView(lm); c.addView(hm);
+        c.addView(Outils.texte(a, L.t("Touche une fonction, puis bouge le bouton ou le potard du contrôleur : c'est appris. Appui long = oublier. Pas encore essayé avec un vrai contrôleur."), Neon.GRIS, 11));
 
         // Personnaliser : lumières (torche, écran, RGB, strobo) et mode festival (matériel)
         PanneauLumieres pl = new PanneauLumieres(a); pl.vue.setVisibility(PanneauLumieres.ouvert ? View.VISIBLE : View.GONE);
@@ -122,6 +146,12 @@ public final class PageReglages implements Page {
     interface SurBool { void v(boolean b); }
     interface SurInt { void v(int x); }
     /** Bouton qui affiche une durée et propose la liste des valeurs permises (pas de glissement : rien ne bouge par erreur). */
+    private static BoutonNeon duree(MainActivity a, String nom, int[] choix, int depart, SurInt s, String unite) {
+        BoutonNeon b = new BoutonNeon(a, nom + "\n" + depart + unite, Neon.VERT);
+        String[] t = new String[choix.length]; for (int i = 0; i < choix.length; i++) t[i] = choix[i] + unite;
+        b.action(() -> a.choisir(nom, t, i -> { s.v(choix[i]); b.texte(nom + "\n" + choix[i] + unite); }));
+        return b;
+    }
     private static BoutonNeon duree(MainActivity a, String nom, int[] choix, int depart, SurInt s) {
         BoutonNeon b = new BoutonNeon(a, nom + "\n" + depart + " " + L.t("temps"), Neon.CYAN);
         String[] t = new String[choix.length]; for (int i = 0; i < choix.length; i++) t[i] = choix[i] + " " + L.t("temps");

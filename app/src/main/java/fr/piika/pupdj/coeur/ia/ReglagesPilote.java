@@ -22,6 +22,12 @@ public final class ReglagesPilote {
     /** Style imposé aux enchaînements du pilote : -1 = l'IA choisit, sinon l'indice dans Enchaineur.Style. */
     public volatile int styleImpose = -1;
 
+    /** Courbe d'énergie du set (échauffement → montée → pic → fin) et tempo qui monte doucement. */
+    public final CourbeEnergie courbe = new CourbeEnergie();
+    public volatile boolean courbeActive = true;
+    /** Faire tomber le drop du morceau suivant pile à la fin de l'enchaînement, avec une montée automatique. */
+    public volatile boolean calerSurDrops = true, monteesAuto = true;
+
     /** Nombre de platines qui peuvent jouer ensemble, selon le mode. */
     public int couchesEffectives() { return modePlatines == ABCD ? 4 : Math.max(1, Math.min(4, couchesMax)); }
 }

@@ -10,6 +10,7 @@
     <!-- Facultatifs : flash (torche) et USB hôte (boîtier DMX). Sans eux l'appli marche, les boutons sont grisés. -->
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.software.midi" android:required="false" />
 
     <application
         android:allowBackup="false"

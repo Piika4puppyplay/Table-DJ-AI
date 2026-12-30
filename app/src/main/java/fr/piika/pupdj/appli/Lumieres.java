@@ -43,9 +43,12 @@ public final class Lumieres {
         var p = pr(); var r = reglages;
         r.torche = p.getBoolean("torche", false); r.ecran = p.getBoolean("ecran", false); r.rgb = p.getBoolean("rgb", false);
         r.strobo = p.getBoolean("strobo", false); r.iaGere = p.getBoolean("ia", true); r.fumee = p.getBoolean("fumee", false);
-        r.intensite = p.getFloat("intensite", 0.8f); r.stroboMax = p.getFloat("stroboMax", 6);
+        r.intensite = p.getFloat("intensite", 0.8f); r.stroboMax = p.getFloat("stroboMax", 3);
+        // 1.8 proposait 6 par défaut : on revient au seuil sûr de 3 tant que l'avertissement n'a pas été accepté
+        if (!p.getBoolean("stroboAccepte", false) && r.stroboMax > ReglagesLumiere.STROBO_SUR) r.stroboMax = ReglagesLumiere.STROBO_SUR;
         r.adresseRgb = p.getInt("adrRgb", 1); r.adresseFumee = p.getInt("adrFumee", 10);
     }
+    public void accepterStroboRapide() { pr().edit().putBoolean("stroboAccepte", true).apply(); }
     public void sauver() {
         var r = reglages;
         pr().edit().putBoolean("torche", r.torche).putBoolean("ecran", r.ecran).putBoolean("rgb", r.rgb).putBoolean("strobo", r.strobo)

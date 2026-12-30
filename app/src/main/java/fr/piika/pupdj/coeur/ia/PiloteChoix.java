@@ -19,6 +19,11 @@ public final class PiloteChoix {
 
     /** Renvoie le meilleur candidat (ou null s'il n'y en a aucun de neuf). */
     public static Candidat suivant(MemoireMix mem, double bpm, int camelot, boolean mineur, List<Candidat> tous, Set<String> dejaJoues, Random r) {
+        return suivant(mem, bpm, camelot, mineur, tous, dejaJoues, r, 0);
+    }
+
+    /** bpmVise > 0 : la courbe d'énergie veut ce tempo, les morceaux proches gagnent des points. */
+    public static Candidat suivant(MemoireMix mem, double bpm, int camelot, boolean mineur, List<Candidat> tous, Set<String> dejaJoues, Random r, double bpmVise) {
         Candidat best = null; double score = -1;
         for (Candidat c : tous) {
             if (dejaJoues.contains(c.source)) continue;
@@ -29,6 +34,7 @@ public final class PiloteChoix {
                 Enchaineur.Style s = mem.meilleurStyle(bpm, c.bpm, d);
                 n = mem.note(MemoireMix.caracteristiques(bpm, c.bpm, d, s));
             }
+            if (bpmVise > 0 && c.analyse()) n += 0.25 * Math.max(0, 1 - Math.abs(c.bpm - bpmVise) / 8);
             n += r.nextDouble() * 0.15;
             if (n > score) { score = n; best = c; }
         }

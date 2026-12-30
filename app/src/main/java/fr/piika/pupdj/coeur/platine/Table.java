@@ -24,6 +24,8 @@ public final class Table {
     /** Mix de l'IA en pause : ses gestes programmés et son enchaînement attendent, rien ne se décale. */
     public volatile boolean pilotageGele;
     /** L'oreille des lumières (graves, grosse caisse, drops), sur la sortie générale. */
+    /** Montée automatique avant un drop (souffle, roulement, impact). */
+    public final Montee montee = new Montee();
     public final fr.piika.pupdj.coeur.lumiere.Oreille oreille = new fr.piika.pupdj.coeur.lumiere.Oreille(Piste.FE);
     private boolean etaitGele; private double horlogeGel;
     public volatile float niveauG, niveauD;
@@ -68,6 +70,7 @@ public final class Table {
         }
         launchpad.horloge(Double.isNaN(tps) ? Double.NaN : tps * 4);
         launchpad.mixer(l, r, n);
+        if (!gele) montee.mixer(l, r, n, horloge, dernierBpm > 0 ? dernierBpm / 60.0 / Piste.FE : 0);
         eq10.traiter(l, r, n);
         stereo.traiter(l, r, n);
         float vg = (float) volumeGeneral;
@@ -91,6 +94,9 @@ public final class Table {
         boolean deux = s != null && c != null && s.lecture && c.lecture && s.piste != null && c.piste != null && s.piste.bpm > 0 && c.piste.bpm > 0;
         enchaineur.juge.pendant(deux ? s.phaseTemps() : Double.NaN, deux ? c.phaseTemps() : Double.NaN, rms, limiteur.reductionDb);
     }
+
+    /** Gain réellement entendu d'une platine (volume, automatismes, crossfader). */
+    public double gainEntendu(Platine p) { return p.lecture ? p.volume * p.volume * p.gainAuto * gainCrossfader(p.cote, crossfader) : 0; }
 
     double gainCrossfader(Platine.Cote c, double x) {
         if (c == Platine.Cote.AUCUN) return 1;
