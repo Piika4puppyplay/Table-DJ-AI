@@ -73,7 +73,27 @@ public final class PageIA implements Page {
         l4.addView(new BoutonNeon(a, L.t("Importer (ONNX)"), Neon.CYAN).action(() -> importer(false)));
         l4.addView(new BoutonNeon(a, L.t("Remettre à zéro"), Neon.ROUGE).action(() -> a.confirmer(L.t("Revenir aux règles de départ ?"), L.t("Tes notes d'enchaînements seront oubliées."), () -> { a.moteur.memoire = new MemoireMix(); a.moteur.sauverIA(); })));
         c.addView(defile(l4));
+        c.addView(Outils.titre(a, L.t("SAUVEGARDES DE L'IA (retour arrière)"), Neon.VERT));
+        c.addView(Outils.texte(a, L.t("Une sauvegarde est faite avant chaque apprentissage et chaque import. Si un apprentissage foire, l'IA d'avant est gardée toute seule et c'est noté au journal."), Neon.GRIS, 11));
+        LinearLayout l5 = Outils.ligne(a);
+        l5.addView(new BoutonNeon(a, L.t("Sauvegarder maintenant"), Neon.VERT).action(() -> {
+            try { a.moteur.sauverIA(); a.moteur.sauvegardes.creer(L.t("Sauvegarde manuelle")); a.message(L.t("Sauvegarde faite.")); }
+            catch (IOException e) { a.moteur.journal.panne(L.t("Sauvegardes IA"), e.getMessage()); } }));
+        l5.addView(new BoutonNeon(a, L.t("Revenir à une sauvegarde…"), Neon.VERT).action(this::revenir));
+        c.addView(l5);
         vue = Outils.defilant(a, c);
+    }
+
+    private void revenir() {
+        if (occupe()) return;
+        java.util.List<java.io.File> l = a.moteur.sauvegardes.liste();
+        if (l.isEmpty()) { a.message(L.t("Aucune sauvegarde pour l'instant.")); return; }
+        String[] n = new String[l.size()];
+        for (int i = 0; i < n.length; i++) n[i] = l.get(i).getName().replace('_', ' ') + " — " + fr.piika.pupdj.appli.SauvegardesIA.raison(l.get(i));
+        a.choisir(L.t("Revenir à…"), n, i -> a.confirmer(L.t("Remplacer l'IA actuelle par cette sauvegarde ?"), L.t("L'état actuel est d'abord sauvegardé, tu pourras y revenir."), () -> {
+            try { a.moteur.sauverIA(); a.moteur.sauvegardes.creer(L.t("Avant retour arrière")); a.moteur.restaurer(l.get(i)); a.message(L.t("Sauvegarde restaurée.")); }
+            catch (IOException e) { a.moteur.journal.panne(L.t("Sauvegardes IA"), L.t("Restauration impossible :") + " " + e.getMessage()); }
+        }));
     }
 
     private HorizontalScrollView defile(View v) { HorizontalScrollView h = new HorizontalScrollView(a); h.addView(v); return h; }
@@ -84,12 +104,9 @@ public final class PageIA implements Page {
         arreter = false; travail = quoi;
         a.moteur.ia.execute(() -> {
             try {
-                ReseauMelodie r = a.moteur.melodie; Corpus co = a.moteur.corpus;
-                List<int[]> lot = co.lot(nouvelles, Math.max(20, nouvelles.size() * 2), System.nanoTime());
-                r.apprendre(lot, passes, 0.02, System.nanoTime(), (p, ps, e) -> { travail = quoi + String.format(" — passe %d/%d, erreur %.3f", p, ps, e); return !arreter; });
-                for (int[] s : nouvelles) co.ajouter(s);
-                a.moteur.sauverIA();
-                String fin = arreter ? L.t("Apprentissage arrêté (ce qui est appris est gardé).") : L.t("Apprentissage fini.");
+                ApprentissageSur.Resultat res = a.moteur.entrainerMelodie(quoi, nouvelles, passes, (p, ps, e) -> { travail = quoi + String.format(" — passe %d/%d, erreur %.3f", p, ps, e); return !arreter; });
+                String fin = !res.accepte ? L.t("Apprentissage refusé (l'IA d'avant est gardée) : voir le journal dans RÉGLAGES.")
+                        : arreter ? L.t("Apprentissage arrêté (ce qui est appris est gardé).") : L.t("Apprentissage fini.");
                 a.surUi(() -> a.message(fin));
             } catch (Throwable t) { a.surUi(() -> a.message(L.t("Erreur pendant l'apprentissage :") + " " + t.getMessage())); }
             travail = "";
@@ -177,9 +194,11 @@ public final class PageIA implements Page {
         a.ouvrirFichier(new String[]{"application/octet-stream", "*/*"}, u -> {
             try {
                 byte[] b = a.lireUri(u, 32 << 20);
-                if (melodie) a.moteur.melodie = ReseauMelodie.depuisOnnx(b); else a.moteur.memoire = MemoireMix.depuisOnnx(b);
+                a.moteur.sauverIA(); a.moteur.sauvegardes.creer(L.t("Avant import d'un modèle"));
+                if (melodie) { ReseauMelodie r = ReseauMelodie.depuisOnnx(b); if (!r.sain()) throw new IOException(L.t("valeurs non finies")); a.moteur.melodie = r; }
+                else a.moteur.memoire = MemoireMix.depuisOnnx(b);
                 a.moteur.sauverIA(); a.message(L.t("Modèle importé."));
-            } catch (IOException e) { a.message(L.t("Modèle refusé :") + " " + e.getMessage()); }
+            } catch (IOException e) { a.moteur.journal.attention(L.t("Import ONNX"), L.t("Modèle refusé :") + " " + e.getMessage()); }
         });
     }
 

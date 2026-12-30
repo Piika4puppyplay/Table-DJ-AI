@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
         moteur = Moteur.de(this);
         boolean premiereFois = !Moteur.dejaRestaure; Moteur.dejaRestaure = true;
         construire();
+        moteur.journal.ecouteur = e -> { if (e.niveau != fr.piika.pupdj.coeur.journal.Journal.Niveau.INFO) ui.post(() -> message("⚠ " + e.domaine + " : " + e.message)); };
         if (premiereFois) restaurer();
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -81,14 +82,15 @@ public class MainActivity extends Activity {
         double bpm = t.bpmGeneral(); if (bpm > 0) s.append(String.format("%.1f BPM  ", bpm));
         if (t.enregistreur.actif()) s.append("⏺ ").append(String.format("%d:%02d  ", (int) t.enregistreur.secondes() / 60, (int) t.enregistreur.secondes() % 60));
         if (t.limiteur.reductionDb < -0.5) s.append(L.t("limiteur")).append(String.format(" %.1f dB  ", t.limiteur.reductionDb));
-        if (moteur.erreurSon != null) s.append(moteur.erreurSon);
+        if (moteur.pilote.actif) s.append("🤖 ").append(L.t("pilote auto")).append("  ");
+        if (moteur.journal.nonLus > 0) s.append("⚠ ").append(moteur.journal.nonLus).append(" ").append(L.t("incident(s) : voir RÉGLAGES")).append("  ");
         String x = s.toString(); if (!x.contentEquals(barreEtat.getText())) barreEtat.setText(x);
     }
 
     @Override protected void onResume() { super.onResume(); ui.post(tic); stopService(new Intent(this, ServiceLecture.class)); }
     @Override protected void onPause() {
         super.onPause(); ui.removeCallbacks(tic);
-        Session.sauver(this, moteur.table); moteur.sauverIA();
+        Session.sauver(this, moteur.table); moteur.sauverIA(); moteur.sauverJournal();
         if (moteur.occupe()) {
             Intent s = new Intent(this, ServiceLecture.class);
             try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s); }
@@ -125,23 +127,8 @@ public class MainActivity extends Activity {
     public static final String[] TYPES_AUDIO = {"audio/*", "application/ogg", "video/mp4"};
 
     public void chargerSurPlatine(int n, Uri u, double pos, double bpm, double premier) {
-        var pl = moteur.table.platines[n];
-        if (pl.lecture) { message(L.t("Mets la platine en pause avant de changer de morceau.")); return; }
-        moteur.etatChargement[n] = L.t("Chargement…");
-        moteur.travail.execute(() -> {
-            try {
-                Piste p = Decodeur.decoder(this, u, pct -> moteur.etatChargement[n] = L.t("Décodage") + " " + pct + " %");
-                pl.piste = null;
-                if (bpm > 0) { p.bpm = bpm; p.premierTemps = premier; moteur.etatChargement[n] = L.t("Tonalité…"); Moteur.analyserTonalite(p); }
-                else { moteur.etatChargement[n] = L.t("Analyse du tempo et de la tonalité…"); Moteur.analyser(p); }
-                if (pos <= 0) { pl.pointEntree = -1; pl.pointSortie = -1; pl.boucle = false; pl.boucleDebut = pl.boucleFin = -1; pl.repere = p.premierTemps; }
-                pl.piste = p; pl.sauter(pos > 0 ? pos : p.premierTemps);
-                moteur.etatChargement[n] = null;
-            } catch (Exception e) {
-                moteur.etatChargement[n] = null;
-                ui.post(() -> message(L.t("Platine") + " " + (n + 1) + " : " + e.getMessage()));
-            }
-        });
+        if (moteur.table.platines[n].lecture) { message(L.t("Mets la platine en pause avant de changer de morceau.")); return; }
+        moteur.charger(n, u, pos, bpm, premier, null);
     }
 
     public void chargerPad(int pad, Uri u) {
@@ -150,7 +137,7 @@ public class MainActivity extends Activity {
                 Piste p = Decodeur.decoder(this, u, null);
                 if (p.secondes() > 30) throw new java.io.IOException(L.t("Son trop long pour un pad : 30 secondes au maximum."));
                 moteur.table.launchpad.sons[pad] = p; moteur.table.launchpad.noms[pad] = p.titre;
-            } catch (Exception e) { ui.post(() -> message(L.t("Pad") + " " + (pad + 1) + " : " + e.getMessage())); }
+            } catch (Exception e) { moteur.journal.panne(L.t("Fichier"), L.t("Pad") + " " + (pad + 1) + " — " + Decodeur.nom(this, u) + " : " + e.getMessage()); }
         });
     }
 

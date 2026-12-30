@@ -10,9 +10,10 @@ import java.util.List;
 
 /** Réglages : langue (fichiers .puplang ajoutés par l'utilisateur) et à propos. */
 public final class PageReglages implements Page {
-    private final View vue;
+    private final View vue; private final MainActivity a; private LinearLayout zoneJournal;
 
     public PageReglages(MainActivity a) {
+        this.a = a;
         LinearLayout c = Outils.colonne(a);
         c.addView(Outils.titre(a, L.t("LANGUE"), Neon.CYAN));
         c.addView(Outils.texte(a, L.t("Langue actuelle :") + " " + L.nom(), Neon.TEXTE, 12));
@@ -39,6 +40,15 @@ public final class PageReglages implements Page {
         c.addView(l2);
         c.addView(Outils.texte(a, L.t("Format : une ligne par texte, « texte français = traduction ». Ligne « # nom: Ma langue » pour le nom. Un texte non traduit reste en français."), Neon.GRIS, 11));
 
+        c.addView(Outils.titre(a, L.t("JOURNAL DES INCIDENTS"), Neon.ROUGE));
+        c.addView(Outils.texte(a, L.t("Fichiers en panne ou incompatibles, modèles IA abîmés ou refusés, apprentissages annulés, erreurs du son : tout est noté ici avec la raison exacte."), Neon.GRIS, 11));
+        LinearLayout lj = Outils.ligne(a);
+        lj.addView(new BoutonNeon(a, L.t("Exporter le journal"), Neon.ROUGE).action(() -> a.creerFichier("journal-table-dj.txt", "text/plain", u -> {
+            try { a.ecrireUri(u, a.moteur.journal.enTexte().getBytes("UTF-8")); a.message(L.t("Journal exporté.")); } catch (IOException e) { a.message(e.getMessage()); } })));
+        lj.addView(new BoutonNeon(a, L.t("Vider le journal"), Neon.ROUGE).action(() -> a.confirmer(L.t("Vider le journal ?"), L.t("Les incidents notés seront effacés."), () -> { a.moteur.journal.vider(); a.moteur.sauverJournal(); remplirJournal(); })));
+        c.addView(lj);
+        zoneJournal = Outils.colonne(a); c.addView(zoneJournal);
+
         c.addView(Outils.titre(a, L.t("À PROPOS"), Neon.GRIS));
         String v = "?"; try { v = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (Exception ignore) { }
         c.addView(Outils.texte(a, "Table DJ " + v + "\n"
@@ -48,5 +58,18 @@ public final class PageReglages implements Page {
         vue = Outils.defilant(a, c);
     }
 
-    @Override public View vue() { return vue; }
+    @Override public View vue() { remplirJournal(); return vue; }
+
+    private void remplirJournal() {
+        zoneJournal.removeAllViews();
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE);
+        java.util.List<fr.piika.pupdj.coeur.journal.Journal.Entree> ent = a.moteur.journal.liste();
+        if (ent.isEmpty()) zoneJournal.addView(Outils.texte(a, L.t("Aucun incident."), Neon.VERT, 12));
+        for (int i = 0; i < Math.min(80, ent.size()); i++) {
+            var e = ent.get(i);
+            int col = e.niveau == fr.piika.pupdj.coeur.journal.Journal.Niveau.PANNE ? Neon.ROUGE : e.niveau == fr.piika.pupdj.coeur.journal.Journal.Niveau.ATTENTION ? Neon.JAUNE : Neon.GRIS;
+            zoneJournal.addView(Outils.texte(a, f.format(new java.util.Date(e.quand)) + "  " + e.domaine + " : " + e.message, col, 11));
+        }
+        a.moteur.journal.nonLus = 0;
+    }
 }

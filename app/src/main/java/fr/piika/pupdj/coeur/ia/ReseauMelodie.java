@@ -54,6 +54,31 @@ public final class ReseauMelodie {
         for (int k = 0; k < J; k++) o[k] /= s;
     }
 
+    /** Copie indépendante (pour apprendre sur une copie et ne garder le résultat que s'il est sain). */
+    public ReseauMelodie copie() {
+        ReseauMelodie r = new ReseauMelodie(0);
+        System.arraycopy(w1, 0, r.w1, 0, w1.length); System.arraycopy(b1, 0, r.b1, 0, b1.length);
+        System.arraycopy(w2, 0, r.w2, 0, w2.length); System.arraycopy(b2, 0, r.b2, 0, b2.length);
+        System.arraycopy(w3, 0, r.w3, 0, w3.length); System.arraycopy(b3, 0, r.b3, 0, b3.length);
+        r.exemplesVus = exemplesVus; r.derniereErreur = derniereErreur; r.origine = origine; return r;
+    }
+
+    /** Erreur moyenne (entropie croisée) sur des suites, sans rien apprendre. */
+    public double evaluer(List<int[]> suites) {
+        double s = 0; long n = 0; int[] ctx = new int[CONTEXTE];
+        for (int[] suite : suites) for (int pos = 0; pos < suite.length; pos++) {
+            for (int p = 0; p < CONTEXTE; p++) { int q = pos - CONTEXTE + p; ctx[p] = q < 0 ? Melodie.SILENCE : suite[q]; }
+            float[] o = predire(ctx); s += -Math.log(Math.max(1e-7, o[suite[pos]])); n++;
+        }
+        return n == 0 ? Double.NaN : s / n;
+    }
+
+    /** Tous les poids sont des nombres finis ? */
+    public boolean sain() {
+        for (float[] t : new float[][]{w1, b1, w2, b2, w3, b3}) for (float x : t) if (Float.isNaN(x) || Float.isInfinite(x) || Math.abs(x) > 1e4) return false;
+        return true;
+    }
+
     public interface Suivi { boolean continuer(int passe, int passes, double erreur); }
 
     /**

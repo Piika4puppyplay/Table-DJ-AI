@@ -104,6 +104,32 @@ public class TestsCoeur {
         verifier(Math.abs(lpr.probabilite(0, 4) - lpd.ia.probabilite(0, 4)) < 1e-6, "IA launchpad : ONNX relu à l'identique");
         Files.write(sortie.resolve("launchpad.onnx"), lpd.ia.versOnnx());
 
+        // 5 ter. Apprentissage protégé : un bon apprentissage est gardé, un apprentissage qui fait tout oublier est refusé
+        Corpus co = new Corpus(); for (int[] sx : Amorcage.generer(200, 5)) co.ajouter(sx);
+        ReseauMelodie reseauBase = ia.copie();
+        ApprentissageSur.Resultat bon = ApprentissageSur.apprendre(reseauBase, co, Corpus.decouper(melodie), 4, 1, null);
+        verifier(bon.accepte && bon.garde != reseauBase, "apprentissage normal accepté (erreur de contrôle " + String.format("%.2f → %.2f", bon.avant, bon.apres) + ")");
+        List<int[]> bruit = new ArrayList<>(); Random rb = new Random(3);
+        for (int k2 = 0; k2 < 40; k2++) { int[] bx = new int[128]; for (int q = 0; q < 128; q++) bx[q] = 2 + rb.nextInt(48); bruit.add(bx); }
+        // on force l'oubli : beaucoup de passes sur du bruit, peu de révision
+        Corpus petit = new Corpus(); for (int[] sx : Amorcage.generer(64, 5)) petit.ajouter(sx);
+        ApprentissageSur.Resultat mauvais = ApprentissageSur.apprendre(reseauBase, petit, bruit, 12, 2, null);
+        verifier(!mauvais.accepte && mauvais.garde == reseauBase, "apprentissage qui fait oublier : refusé, IA d'avant gardée (" + mauvais.raison + String.format(" %.2f→%.2f", mauvais.avant, mauvais.apres) + ")");
+        ReseauMelodie casse = reseauBase.copie();
+        java.lang.reflect.Field fw = ReseauMelodie.class.getDeclaredField("w2"); fw.setAccessible(true); ((float[]) fw.get(casse))[5] = Float.NaN;
+        verifier(!casse.sain() && reseauBase.sain(), "poids abîmés détectés (NaN)");
+        // Pilote : choisit le morceau compatible, jamais un déjà joué ; point de sortie avant la fin
+        List<PiloteChoix.Candidat> cands = new ArrayList<>();
+        cands.add(new PiloteChoix.Candidat("loin", 100, 2, false)); cands.add(new PiloteChoix.Candidat("proche", 127, 8, true)); cands.add(new PiloteChoix.Candidat("joue", 128, 8, true));
+        int bons2 = 0; for (int k2 = 0; k2 < 50; k2++) { PiloteChoix.Candidat c = PiloteChoix.suivant(new MemoireMix(), 128, 8, true, cands, Set.of("joue"), new Random(k2)); if (c.source.equals("proche")) bons2++; }
+        verifier(bons2 == 50, "pilote : choisit le morceau compatible (" + bons2 + "/50), jamais celui déjà joué");
+        double tpt2 = Piste.FE * 60.0 / 128, tr2 = tpt2 * 400;
+        double ps2 = PiloteChoix.pointSortie(tr2, 0, tpt2, tpt2 * 10, Enchaineur.Style.NORMAL);
+        verifier(ps2 > tpt2 * 10 && ps2 + 16 * tpt2 <= tr2 && Math.abs(((ps2 + 16 * tpt2) / tpt2) % 32) < 1e-6, "pilote : sortie sur fin de phrase avant la fin (temps " + Math.round(ps2 / tpt2) + "/400)");
+        fr.piika.pupdj.coeur.journal.Journal jn = new fr.piika.pupdj.coeur.journal.Journal();
+        jn.panne("Fichier", "test\tavec tab"); jn.info("IA", "ok"); fr.piika.pupdj.coeur.journal.Journal jn2 = new fr.piika.pupdj.coeur.journal.Journal(); jn2.depuisTexte(jn.enTexte());
+        verifier(jn2.liste().size() == 2 && jn2.liste().get(1).niveau == fr.piika.pupdj.coeur.journal.Journal.Niveau.PANNE, "journal : écrit puis relu");
+
         // 6. Fichiers hostiles : octets abîmés au hasard → refus propre (IOException), jamais de plantage
         Random h = new Random(99); int plantages = 0; String premier = "";
         for (int essai = 0; essai < 3000; essai++) {

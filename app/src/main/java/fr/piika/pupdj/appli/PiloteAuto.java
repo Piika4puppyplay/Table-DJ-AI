@@ -1,0 +1,138 @@
+package fr.piika.pupdj.appli;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import fr.piika.pupdj.coeur.ia.PiloteChoix;
+import fr.piika.pupdj.coeur.langue.L;
+import fr.piika.pupdj.coeur.platine.*;
+import java.util.*;
+
+/**
+ * Pilote automatique (« mode autonomie ») : la table mixe toute seule pendant
+ * que tu profites. Elle prend les morceaux dans tes dossiers sauvegardés,
+ * choisit le suivant (tempo, tonalité, tes goûts appris), le charge sur une
+ * platine libre, pose le point de sortie sur une fin de phrase et enchaîne.
+ * Pendant ce temps les IA continuent d'apprendre : ce que tu laisses aller
+ * au bout compte comme « bien », ce que tu annules comme « bof ».
+ * Tu peux reprendre la main à tout moment (le pilote se coupe si tu le demandes).
+ */
+public final class PiloteAuto {
+    public volatile boolean actif;
+    public volatile String etat = "";
+    private final Moteur m; private final Context ctx;
+    private final Set<String> joues = Collections.synchronizedSet(new HashSet<>());
+    private final Set<String> enPanne = Collections.synchronizedSet(new HashSet<>());
+    private volatile List<PiloteChoix.Candidat> bibliotheque = new ArrayList<>();
+    private long derniereLecture; private volatile int chargementVers = -1; private volatile boolean arme;
+    private final Random hasard = new Random();
+
+    PiloteAuto(Moteur m, Context c) {
+        this.m = m; ctx = c;
+        Thread t = new Thread(this::boucle, "pilote-auto"); t.setDaemon(true); t.start();
+    }
+
+    public void demarrer() { joues.clear(); enPanne.clear(); derniereLecture = 0; arme = false; chargementVers = -1; actif = true; etat = L.t("Démarrage…"); m.journal.info(L.t("Pilote auto"), L.t("Démarré.")); }
+    public void arreter() { actif = false; arme = false; if (m.table.enchaineur.actif()) m.table.enchaineur.annuler(); etat = ""; m.journal.info(L.t("Pilote auto"), L.t("Arrêté : tu reprends la main.")); }
+
+    void enchainementFini(Platine cible, boolean annule) {
+        arme = false;
+        // Annulé par toi pendant le pilote : ce morceau-là ne te plaisait pas, on en prend un autre.
+        if (annule && actif && cible.piste != null) joues.add(cible.piste.source);
+    }
+    void echecChargement(String source) { enPanne.add(source); if (chargementVers >= 0) chargementVers = -1; }
+
+    private void boucle() {
+        while (true) {
+            try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+            if (!actif) continue;
+            try { pas(); } catch (Throwable t) { m.journal.panne(L.t("Pilote auto"), L.t("Erreur, pilote arrêté :") + " " + t); actif = false; etat = ""; }
+        }
+    }
+
+    private void pas() {
+        Table t = m.table;
+        if (System.currentTimeMillis() - derniereLecture > 5 * 60_000 || bibliotheque.isEmpty()) lireBibliotheque();
+        if (bibliotheque.isEmpty()) { etat = L.t("Aucun morceau : ajoute un dossier dans l'onglet MUSIQUE."); return; }
+        if (chargementVers >= 0) { etat = L.t("Chargement du morceau suivant…"); if (m.etatChargement[chargementVers] == null && t.platines[chargementVers].piste != null) chargementVers = -1; return; }
+        if (t.enchaineur.actif()) { etat = t.enchaineur.etat() + (arme ? " · " + L.t("enchaînement prévu") : ""); return; }
+
+        Platine joue = t.meneuse();
+        if (joue == null) {
+            // Rien ne joue : lancer une platine chargée, sinon charger un premier morceau.
+            for (Platine p : t.platines) if (p.piste != null && !p.piste.source.startsWith("ia:") && p.position() < p.piste.trames - Piste.FE * 20) {
+                p.gainAuto = 1; if (p.cote == Platine.Cote.A) t.crossfader = -1; else if (p.cote == Platine.Cote.B) t.crossfader = 1;
+                p.lecture = true; joues.add(p.piste.source); etat = L.t("Lecture :") + " " + p.piste.titre; return;
+            }
+            chargerSuivant(0, null); return;
+        }
+        joues.add(joue.piste.source);
+        // La platine suivante : une autre que celle qui joue, de préférence de l'autre côté.
+        Platine suiv = null;
+        for (Platine p : t.platines) if (p != joue && !p.lecture && p.cote != joue.cote && p.cote != Platine.Cote.AUCUN) { suiv = p; break; }
+        if (suiv == null) for (Platine p : t.platines) if (p != joue && !p.lecture) { suiv = p; break; }
+        if (suiv == null) { etat = L.t("Toutes les platines jouent : le pilote attend."); return; }
+        Piste ps = suiv.piste;
+        if (ps == null || joues.contains(ps.source) || ps.source.startsWith("ia:")) { chargerSuivant(suiv.numero - 1, joue.piste); return; }
+        Piste pj = joue.piste;
+        if (pj.bpm <= 0 || ps.bpm <= 0) {
+            // Sans tempo, pas d'enchaînement calé : on lance la suivante à la fin du morceau.
+            if (!joue.lecture || joue.position() >= pj.trames - Piste.FE * 2) { suiv.sauter(ps.premierTemps); suiv.gainAuto = 1; suiv.lecture = true; joue.lecture = false; }
+            etat = L.t("Tempo inconnu : la suivante partira à la fin du morceau."); return;
+        }
+        if (!arme) {
+            int d = fr.piika.pupdj.coeur.analyse.Tonalite.distanceCamelot(pj.tonaliteCamelot, pj.mineur, ps.tonaliteCamelot, ps.mineur);
+            Enchaineur.Style st = m.memoire.meilleurStyle(joue.bpmJoue(), ps.bpm, d);
+            double sortie = PiloteChoix.pointSortie(pj.trames, pj.premierTemps, pj.tramesParTemps(), joue.position(), st);
+            if (sortie < 0) st = Enchaineur.Style.AGRESSIF;
+            joue.pointSortie = sortie >= 0 ? sortie : joue.position();
+            suiv.pointEntree = ps.premierTemps;
+            String refus = t.enchaineur.lancer(joue, suiv, st);
+            if (refus != null) { m.journal.attention(L.t("Pilote auto"), L.t("Enchaînement refusé :") + " " + refus); return; }
+            arme = true;
+            double reste = (joue.pointSortie - joue.position()) / joue.vitesse() / Piste.FE;
+            m.journal.info(L.t("Pilote auto"), "→ « " + ps.titre + " » (" + st.name().toLowerCase(Locale.ROOT) + String.format(Locale.FRANCE, ", %.0f s)", reste));
+        }
+    }
+
+    private void chargerSuivant(int platine, Piste reference) {
+        List<PiloteChoix.Candidat> l = new ArrayList<>();
+        for (PiloteChoix.Candidat c : bibliotheque) if (!enPanne.contains(c.source)) {
+            CacheAnalyse.Info i = m.cache.lire(c.source);
+            l.add(i == null ? c : new PiloteChoix.Candidat(c.source, i.bpm, i.camelot, i.mineur));
+        }
+        Set<String> exclus = new HashSet<>(joues);
+        for (Platine p : m.table.platines) if (p.piste != null) exclus.add(p.piste.source);
+        PiloteChoix.Candidat c = PiloteChoix.suivant(m.memoire, reference == null ? 0 : reference.bpm, reference == null ? 0 : reference.tonaliteCamelot, reference != null && reference.mineur, l, exclus, hasard);
+        if (c == null) { joues.clear(); etat = L.t("Tous les morceaux ont été joués : on recommence la liste."); return; }
+        chargementVers = platine;
+        m.charger(platine, Uri.parse(c.source), 0, 0, 0, null);
+    }
+
+    /** Liste les fichiers audio des dossiers sauvegardés (3 niveaux de sous-dossiers, 3000 au plus). */
+    private void lireBibliotheque() {
+        derniereLecture = System.currentTimeMillis();
+        List<PiloteChoix.Candidat> l = new ArrayList<>();
+        for (String s : Session.dossiers(ctx)) {
+            Uri arbre = Uri.parse(s);
+            try { parcourir(arbre, DocumentsContract.getTreeDocumentId(arbre), 0, l); }
+            catch (Exception e) { m.journal.attention(L.t("Pilote auto"), L.t("Dossier inaccessible : redonne l'accès avec « + Ajouter un dossier ».") + " (" + s + ")"); }
+        }
+        bibliotheque = l;
+    }
+
+    private void parcourir(Uri arbre, String id, int niveau, List<PiloteChoix.Candidat> l) {
+        if (niveau > 3 || l.size() >= 3000) return;
+        Uri enfants = DocumentsContract.buildChildDocumentsUriUsingTree(arbre, id);
+        try (Cursor k = ctx.getContentResolver().query(enfants, new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+            if (k == null) return;
+            while (k.moveToNext()) {
+                String did = k.getString(0), type = k.getString(1);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(type)) parcourir(arbre, did, niveau + 1, l);
+                else if (type != null && (type.startsWith("audio/") || type.equals("application/ogg")))
+                    l.add(new PiloteChoix.Candidat(DocumentsContract.buildDocumentUriUsingTree(arbre, did).toString(), 0, 0, false));
+            }
+        }
+    }
+}

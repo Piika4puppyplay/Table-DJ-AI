@@ -13,10 +13,9 @@ import fr.piika.pupdj.coeur.platine.*;
 /** La table : 4 platines, crossfader, enregistrement et enchaînements par IA. */
 public final class PageTable implements Page {
     private final MainActivity a; private final View vue; private final BlocPlatine[] blocs = new BlocPlatine[4];
-    private final BoutonNeon rec, lancer, aime, aimePas; private final Curseur xf; private final TextView conseil;
+    private final BoutonNeon rec, lancer, aime, aimePas, pilote; private final TextView etatPilote; private final Curseur xf; private final TextView conseil;
     private int source = 0, cible = 1; private Enchaineur.Style style = Enchaineur.Style.NORMAL;
     private final BoutonNeon bSource, bCible, bStyle;
-    private volatile float[] dernierEnchainement;
 
     public PageTable(MainActivity a) {
         this.a = a; Table t = a.moteur.table;
@@ -35,10 +34,16 @@ public final class PageTable implements Page {
         BoutonNeon courbe = new BoutonNeon(a, L.t("Courbe douce"), Neon.VIOLET);
         courbe.action(() -> { t.courbeCoupe = !t.courbeCoupe; courbe.texte(t.courbeCoupe ? L.t("Courbe coupe") : L.t("Courbe douce")); });
         if (t.courbeCoupe) courbe.texte(L.t("Courbe coupe"));
-        l1.addView(rec); l1.addView(courbe);
+        pilote = new BoutonNeon(a, "🤖 " + L.t("PILOTE AUTO"), Neon.VERT).action(() -> {
+            if (a.moteur.pilote.actif) a.moteur.pilote.arreter();
+            else if (fr.piika.pupdj.appli.Session.dossiers(a).isEmpty()) a.message(L.t("Aucun morceau : ajoute un dossier dans l'onglet MUSIQUE."));
+            else a.moteur.pilote.demarrer();
+        });
+        l1.addView(rec); l1.addView(pilote); l1.addView(courbe);
         Curseur vg = new Curseur(a, L.t("Général"), false, 0, 1, 0.9, Neon.VERT).ecouteur(v -> t.volumeGeneral = v); vg.valeur(t.volumeGeneral);
         l1.addView(vg, Outils.poids(1));
         m.addView(l1);
+        etatPilote = Outils.texte(a, "", Neon.VERT, 11); m.addView(etatPilote);
         // enchaînements
         m.addView(Outils.titre(a, L.t("ENCHAÎNEMENT AUTOMATIQUE"), Neon.VIOLET));
         LinearLayout l2 = Outils.ligne(a);
@@ -59,12 +64,6 @@ public final class PageTable implements Page {
         m.addView(l3);
         c.addView(m);
         vue = Outils.defilant(a, c);
-        t.enchaineur.ecouteur = (s, ci, st, annule) -> {
-            Piste ps = s.piste, pc = ci.piste;
-            float[] x = MemoireMix.caracteristiques(ps == null ? 0 : ps.bpm, pc == null ? 0 : pc.bpm, distance(ps, pc), st);
-            if (annule) { a.moteur.memoire.apprendre(x, 0.2); dernierEnchainement = null; }
-            else dernierEnchainement = x;
-        };
         maj();
     }
 
@@ -110,9 +109,9 @@ public final class PageTable implements Page {
     }
 
     private void noter(double v) {
-        float[] x = dernierEnchainement;
+        float[] x = a.moteur.dernierEnchainement;
         if (x == null) { a.message(L.t("Aucun enchaînement terminé à noter.")); return; }
-        a.moteur.memoire.apprendre(x, v); dernierEnchainement = null; a.moteur.sauverIA(); maj();
+        a.moteur.memoire.apprendre(x, v); a.moteur.dernierEnchainement = null; a.moteur.sauverIA(); maj();
         // 👍 : les deux morceaux de l'enchaînement plaisent → l'IA mélodie les écoute aussi.
         if (v > 0.5) { a.moteur.auto.demander(a.moteur.table.platines[source].piste); a.moteur.auto.demander(a.moteur.table.platines[cible].piste); }
         a.message(L.t("Merci ! L'IA a retenu ta note."));
@@ -132,6 +131,9 @@ public final class PageTable implements Page {
         for (BlocPlatine b : blocs) b.rafraichir();
         Table t = a.moteur.table;
         rec.allume(t.enregistreur.actif());
+        pilote.allume(a.moteur.pilote.actif);
+        String ep = a.moteur.pilote.actif ? "🤖 " + a.moteur.pilote.etat : "";
+        if (!ep.contentEquals(etatPilote.getText())) etatPilote.setText(ep);
         boolean act = t.enchaineur.actif();
         lancer.texte(act ? L.t("ANNULER") + String.format(" %d%%", (int) (t.enchaineur.progression() * 100)) : L.t("ENCHAÎNER"));
         lancer.allume(act);

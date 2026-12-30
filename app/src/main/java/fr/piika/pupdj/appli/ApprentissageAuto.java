@@ -55,11 +55,8 @@ public final class ApprentissageAuto {
             int[] j = Melodie.jetons(p.mono(), Piste.FE, p.bpm, p.premierTemps);
             List<int[]> l = Corpus.decouper(j);
             if (l.isEmpty()) { dernier = p.titre + " : pas de mélodie claire"; return; }
-            ReseauMelodie r = m.melodie;
-            r.apprendre(m.corpus.lot(l, Math.max(20, l.size() * 2), System.nanoTime()), 6, 0.02, System.nanoTime(), null);
-            for (int[] s : l) m.corpus.ajouter(s);
-            m.sauverIA();
-            dernier = p.titre + " : " + l.size() + " phrase(s) apprise(s)";
+            var r = m.entrainerMelodie("« " + p.titre + " »", l, 6, null);
+            dernier = p.titre + " : " + (r.accepte ? l.size() + " " + fr.piika.pupdj.coeur.langue.L.t("phrase(s) apprise(s)") : fr.piika.pupdj.coeur.langue.L.t("refusé, voir le journal"));
             Thread.currentThread().setPriority(Thread.NORM_PRIORITY);
         });
     }

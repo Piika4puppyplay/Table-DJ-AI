@@ -6,7 +6,13 @@ import android.os.Build;
 import android.os.Process;
 import fr.piika.pupdj.coeur.analyse.Tempo;
 import fr.piika.pupdj.coeur.analyse.Tonalite;
-import fr.piika.pupdj.coeur.ia.Corpus;
+import fr.piika.pupdj.coeur.ia.*;
+import fr.piika.pupdj.coeur.journal.Journal;
+import fr.piika.pupdj.coeur.langue.L;
+import fr.piika.pupdj.coeur.platine.Enchaineur;
+import fr.piika.pupdj.coeur.platine.Platine;
+import android.net.Uri;
+import java.util.List;
 import fr.piika.pupdj.coeur.ia.MemoireMix;
 import fr.piika.pupdj.coeur.ia.ReseauMelodie;
 import fr.piika.pupdj.coeur.platine.Piste;
@@ -29,6 +35,11 @@ public final class Moteur {
     public volatile MemoireMix memoire;
     public volatile Corpus corpus;
     public final ApprentissageAuto auto;
+    public final Journal journal = new Journal();
+    public final SauvegardesIA sauvegardes;
+    public final CacheAnalyse cache;
+    public PiloteAuto pilote;
+    public volatile float[] dernierEnchainement;   // caractéristiques du dernier enchaînement fini (à noter)
     public final ExecutorService travail = Executors.newSingleThreadExecutor();
     public final ExecutorService ia = Executors.newSingleThreadExecutor();
     private final Context ctx; private Thread fil; private volatile boolean marche;
@@ -38,27 +49,125 @@ public final class Moteur {
 
     private Moteur(Context c) {
         ctx = c;
-        melodie = chargerMelodie(); memoire = chargerMemoire();
-        try (InputStream in = new FileInputStream(fichier("corpus.txt"))) { corpus = Corpus.lire(in); } catch (IOException e) { corpus = new Corpus(); }
-        try { table.launchpad.ia = fr.piika.pupdj.coeur.ia.LaunchpadIA.depuisOnnx(lire(fichier("launchpad_ia.onnx"))); } catch (Exception ignore) { }
+        try { journal.depuisTexte(new String(lire(fichier("journal.txt")), "UTF-8")); } catch (IOException ignore) { }
+        journal.nonLus = 0;
+        sauvegardes = new SauvegardesIA(c.getFilesDir());
+        cache = new CacheAnalyse(c);
+        chargerIA(true);
         auto = new ApprentissageAuto(this, c);
+        table.enchaineur.ecouteur = this::finEnchainement;
+        pilote = new PiloteAuto(this, c);
         demarrer();
     }
 
     private File fichier(String nom) { return new File(ctx.getFilesDir(), nom); }
 
-    private ReseauMelodie chargerMelodie() {
-        try { return ReseauMelodie.depuisOnnx(lire(fichier("melodie.onnx"))); } catch (Exception e) { return new ReseauMelodie(System.nanoTime()); }
+    /**
+     * Charge les 3 IA. Un modèle abîmé ou incompatible n'est JAMAIS remplacé en
+     * silence : c'est noté au journal, et la dernière sauvegarde saine est reprise.
+     */
+    private void chargerIA(boolean reparer) {
+        boolean abime = false;
+        if (fichier("melodie.onnx").exists()) {
+            try { melodie = ReseauMelodie.depuisOnnx(lire(fichier("melodie.onnx"))); if (!melodie.sain()) throw new IOException(L.t("valeurs non finies")); }
+            catch (Exception e) { abime = true; journal.panne(L.t("IA mélodie"), L.t("Modèle abîmé ou incompatible :") + " " + e.getMessage()); melodie = null; }
+        }
+        if (fichier("memoire_mix.onnx").exists()) {
+            try { memoire = MemoireMix.depuisOnnx(lire(fichier("memoire_mix.onnx"))); }
+            catch (Exception e) { abime = true; journal.panne(L.t("IA mémoire de mix"), L.t("Modèle abîmé ou incompatible :") + " " + e.getMessage()); memoire = null; }
+        }
+        if (fichier("launchpad_ia.onnx").exists()) {
+            try { table.launchpad.ia = LaunchpadIA.depuisOnnx(lire(fichier("launchpad_ia.onnx"))); }
+            catch (Exception e) { abime = true; journal.panne(L.t("IA launchpad"), L.t("Modèle abîmé ou incompatible :") + " " + e.getMessage()); }
+        }
+        if (fichier("corpus.txt").exists()) {
+            try (InputStream in = new FileInputStream(fichier("corpus.txt"))) { corpus = Corpus.lire(in); }
+            catch (IOException e) { abime = true; journal.panne(L.t("IA mélodie"), L.t("Mélodies retenues illisibles :") + " " + e.getMessage()); }
+        }
+        if (abime && reparer) {
+            for (File d : sauvegardes.liste()) {
+                try {
+                    sauvegardes.restaurer(d);
+                    journal.attention(L.t("Sauvegardes IA"), L.t("Sauvegarde reprise automatiquement :") + " " + d.getName());
+                    chargerIA(false); return;
+                } catch (IOException e) { journal.panne(L.t("Sauvegardes IA"), L.t("Sauvegarde illisible :") + " " + d.getName()); }
+            }
+            journal.panne(L.t("Sauvegardes IA"), L.t("Aucune sauvegarde saine : l'IA concernée repart de zéro."));
+        }
+        if (melodie == null) melodie = new ReseauMelodie(System.nanoTime());
+        if (memoire == null) memoire = new MemoireMix();
+        if (corpus == null) corpus = new Corpus();
     }
-    private MemoireMix chargerMemoire() {
-        try { return MemoireMix.depuisOnnx(lire(fichier("memoire_mix.onnx"))); } catch (Exception e) { return new MemoireMix(); }
+
+    /** Recharge les IA après la restauration d'une sauvegarde choisie par l'utilisateur. */
+    public void restaurer(File sauvegarde) throws IOException {
+        sauvegardes.restaurer(sauvegarde); melodie = null; memoire = null; corpus = null; chargerIA(false);
+        journal.info(L.t("Sauvegardes IA"), L.t("Sauvegarde restaurée :") + " " + sauvegarde.getName());
     }
+
+    /**
+     * Apprentissage protégé de l'IA mélodie (sauvegarde avant, contrôle après,
+     * retour à l'état d'avant si ça foire). À appeler dans le fil « ia ».
+     */
+    public ApprentissageSur.Resultat entrainerMelodie(String quoi, List<int[]> nouvelles, int passes, ReseauMelodie.Suivi suivi) {
+        sauverIA();
+        try { sauvegardes.creer(L.t("Avant :") + " " + quoi); }
+        catch (IOException e) { journal.attention(L.t("Sauvegardes IA"), L.t("Sauvegarde impossible avant l'apprentissage :") + " " + e.getMessage()); }
+        ApprentissageSur.Resultat r = ApprentissageSur.apprendre(melodie, corpus, nouvelles, passes, System.nanoTime(), suivi);
+        if (r.accepte) { melodie = r.garde; for (int[] x : nouvelles) corpus.ajouter(x); sauverIA(); }
+        else journal.panne(L.t("IA mélodie"), quoi + " : " + L.t(r.raison));
+        return r;
+    }
+
+    private void finEnchainement(Platine s, Platine c, Enchaineur.Style st, boolean annule) {
+        Piste ps = s.piste, pc = c.piste;
+        int d = ps == null || pc == null ? 3 : Tonalite.distanceCamelot(ps.tonaliteCamelot, ps.mineur, pc.tonaliteCamelot, pc.mineur);
+        float[] x = MemoireMix.caracteristiques(ps == null ? 0 : ps.bpm, pc == null ? 0 : pc.bpm, d, st);
+        if (annule) { memoire.apprendre(x, 0.2); dernierEnchainement = null; }
+        else {
+            dernierEnchainement = x;
+            // Pilote auto : tu as laissé l'enchaînement aller au bout → plutôt bien.
+            if (pilote != null && pilote.actif) memoire.apprendre(x, 0.7);
+        }
+        if (pilote != null) pilote.enchainementFini(c, annule);
+    }
+
+    /** Charge un morceau sur une platine (décodage + analyse en tâche de fond). */
+    public void charger(int n, Uri u, double pos, double bpm, double premier, Runnable fini) {
+        Platine pl = table.platines[n];
+        etatChargement[n] = L.t("Chargement…");
+        travail.execute(() -> {
+            try {
+                Piste p = Decodeur.decoder(ctx, u, pct -> etatChargement[n] = L.t("Décodage") + " " + pct + " %");
+                pl.piste = null;
+                CacheAnalyse.Info i = cache.lire(p.source);
+                if (bpm > 0) { p.bpm = bpm; p.premierTemps = premier; }
+                if (i != null && i.bpm > 0 && bpm <= 0) { p.bpm = i.bpm; p.premierTemps = i.premier; }
+                if (i != null) { p.tonaliteCamelot = i.camelot; p.mineur = i.mineur; p.tonalite = i.tonalite; }
+                if (p.bpm <= 0) { etatChargement[n] = L.t("Analyse du tempo et de la tonalité…"); analyser(p); }
+                else if (p.tonaliteCamelot <= 0) { etatChargement[n] = L.t("Tonalité…"); analyserTonalite(p); }
+                if (p.bpm <= 0) journal.attention(L.t("Analyse"), "« " + p.titre + " » : " + L.t("tempo introuvable (pas de rythme régulier) : calage et enchaînements automatiques impossibles."));
+                cache.ecrire(p);
+                if (pos <= 0) { pl.pointEntree = -1; pl.pointSortie = -1; pl.boucle = false; pl.boucleDebut = pl.boucleFin = -1; pl.repere = p.premierTemps; }
+                pl.piste = p; pl.sauter(pos > 0 ? pos : p.premierTemps);
+                etatChargement[n] = null;
+                if (fini != null) fini.run();
+            } catch (Throwable e) {
+                etatChargement[n] = null;
+                journal.panne(L.t("Fichier"), L.t("Platine") + " " + (n + 1) + " — " + Decodeur.nom(ctx, u) + " : " + e.getMessage());
+                if (pilote != null) pilote.echecChargement(u.toString());
+            }
+        });
+    }
+
+    public void sauverJournal() { try { ecrireSur(fichier("journal.txt"), journal.enTexte().getBytes("UTF-8")); } catch (IOException ignore) { } }
+
     public synchronized void sauverIA() {
         try {
             ecrireSur(fichier("melodie.onnx"), melodie.versOnnx()); ecrireSur(fichier("memoire_mix.onnx"), memoire.versOnnx());
             ecrireSur(fichier("launchpad_ia.onnx"), table.launchpad.ia.versOnnx());
             ByteArrayOutputStream o = new ByteArrayOutputStream(); corpus.ecrire(o); ecrireSur(fichier("corpus.txt"), o.toByteArray());
-        } catch (IOException ignore) { }
+        } catch (IOException e) { journal.panne(L.t("IA"), L.t("Enregistrement des modèles impossible :") + " " + e.getMessage()); }
     }
 
     static byte[] lire(File f) throws IOException { try (InputStream in = new FileInputStream(f)) { return lireTout(in, 64 << 20); } }
@@ -100,7 +209,7 @@ public final class Moteur {
             if (Build.VERSION.SDK_INT >= 26) b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
             AudioTrack piste;
             try { piste = b.build(); piste.play(); }
-            catch (Exception e) { erreurSon = "Sortie son indisponible : " + e.getMessage(); return; }
+            catch (Exception e) { erreurSon = L.t("Sortie son indisponible :") + " " + e.getMessage(); journal.panne(L.t("Son"), erreurSon); return; }
             float[] l = new float[Table.BLOC], r = new float[Table.BLOC], ent = new float[Table.BLOC * 2];
             int calme = 0; boolean enPause = false;
             while (marche) {
@@ -113,7 +222,7 @@ public final class Moteur {
                 }
                 if (enPause) { piste.play(); enPause = false; }
                 try { table.calculer(l, r, Table.BLOC); }
-                catch (Throwable t) { java.util.Arrays.fill(l, 0); java.util.Arrays.fill(r, 0); erreurSon = "Erreur de calcul audio : " + t; }
+                catch (Throwable t) { java.util.Arrays.fill(l, 0); java.util.Arrays.fill(r, 0); if (erreurSon == null) { erreurSon = L.t("Erreur de calcul audio :") + " " + t; journal.panne(L.t("Son"), erreurSon); } }
                 for (int i = 0; i < Table.BLOC; i++) { ent[2 * i] = l[i]; ent[2 * i + 1] = r[i]; }
                 piste.write(ent, 0, ent.length, AudioTrack.WRITE_BLOCKING);
             }
