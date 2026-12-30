@@ -25,7 +25,7 @@ public final class Launchpad {
     private volatile long pasCourant = Long.MIN_VALUE; private volatile double derniereValeur;
     private final java.util.Random hasard = new java.util.Random();
 
-    public Launchpad() { java.util.Arrays.fill(volumes, 0.9f); java.util.Arrays.fill(pos, -1); }
+    public Launchpad() { java.util.Arrays.fill(volumes, 0.9f); java.util.Arrays.fill(pos, -1); for (int i = 0; i < PADS; i++) couleurs[i] = i / 4; }
 
     /** Toucher d'un pad par l'utilisateur. */
     public void frapper(int i) {

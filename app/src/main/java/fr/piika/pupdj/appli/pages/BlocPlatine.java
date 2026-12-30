@@ -17,7 +17,7 @@ final class BlocPlatine {
 
     BlocPlatine(MainActivity a, int n) {
         this.a = a; this.n = n; pl = a.moteur.table.platines[n]; coul = Neon.PLATINES[n];
-        vue = Outils.panneau(a);
+        vue = Outils.panneau(a, coul);
         entete = Outils.texte(a, "", coul, 12); entete.setSingleLine(true);
         entete.setOnClickListener(v -> a.ouvrirFichier(MainActivity.TYPES_AUDIO, u -> a.chargerSurPlatine(n, u, 0, 0, 0)));
         vue.addView(entete);

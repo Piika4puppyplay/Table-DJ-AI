@@ -9,6 +9,7 @@ import android.view.View;
 public class BoutonNeon extends View {
     private String texte; private int couleur; private boolean allume; private boolean appuye;
     private final Paint pBord, pFond, pTexte; private final RectF r = new RectF();
+    private LinearGradient degrade; private int degradeH;
     private Runnable action, actionLongue; private String raisonGrise;
     private final Runnable lanceLongue = () -> { if (actionLongue != null) { appuye = false; invalidate(); actionLongue.run(); actionLongue2 = true; } };
     private boolean actionLongue2;
@@ -22,7 +23,7 @@ public class BoutonNeon extends View {
 
     public BoutonNeon action(Runnable a) { action = a; return this; }
     public BoutonNeon actionLongue(Runnable a) { actionLongue = a; return this; }
-    public void texte(String t) { if (!t.equals(texte)) { texte = t; setContentDescription(t); invalidate(); } }
+    public void texte(String t) { if (!t.equals(texte)) { boolean taille = t.length() != texte.length(); texte = t; setContentDescription(t); if (taille) requestLayout(); invalidate(); } }
     public void couleur(int c) { couleur = c; pBord.setColor(c); pFond.setColor(c); invalidate(); }
     public void allume(boolean a) { if (a != allume) { allume = a; invalidate(); } }
     public boolean allume() { return allume; }
@@ -30,19 +31,37 @@ public class BoutonNeon extends View {
     public void grise(String raison) { raisonGrise = raison; invalidate(); }
 
     @Override protected void onMeasure(int w, int h) {
-        int lw = (int) (pTexte.measureText(texte) + Neon.dp(getContext(), 20));
-        setMeasuredDimension(resolveSize(Math.max(lw, Neon.dpi(getContext(), 40)), w), resolveSize(Neon.dpi(getContext(), 36), h));
+        pTexte.setTypeface(Theme.corps());
+        int lw = (int) (pTexte.measureText(texte) + Neon.dp(getContext(), Theme.avance() ? 26 : 20));
+        setMeasuredDimension(resolveSize(Math.max(lw, Neon.dpi(getContext(), 44)), w), resolveSize(Neon.dpi(getContext(), Theme.avance() ? 44 : 36), h));
     }
 
     @Override protected void onDraw(Canvas c) {
-        float m = Neon.dp(getContext(), 2.5f); r.set(m, m, getWidth() - m, getHeight() - m);
-        float rr = Neon.dp(getContext(), 8);
-        int col = raisonGrise != null ? Neon.GRIS : couleur;
-        pBord.setColor(col); pFond.setColor(allume || appuye ? col : Neon.attenue(col, 0.12f));
-        c.drawRoundRect(r, rr, rr, pFond); c.drawRoundRect(r, rr, rr, pBord);
-        pTexte.setColor(allume || appuye ? Neon.FOND : col);
+        float m = Neon.dp(getContext(), Theme.avance() ? 4f : 2.5f); r.set(m, m, getWidth() - m, getHeight() - m);
+        float rr = Neon.dp(getContext(), Theme.avance() ? 12 : 8);
+        int col = raisonGrise != null ? Neon.ETEINT : couleur;
+        boolean plein = allume || appuye;
+        if (Theme.avance()) {
+            if (appuye && Theme.animations()) { c.save(); c.scale(0.95f, 0.95f, getWidth() / 2f, getHeight() / 2f); }
+            if (plein) {
+                Neon.halo(c, r, rr, col, Neon.dp(getContext(), 2.2f));
+                pFond.setShader(null); pFond.setColor(col);
+            } else {
+                if (degrade == null || degradeH != getHeight()) { degrade = new LinearGradient(0, 0, 0, getHeight(), Neon.PANNEAU2, Neon.FOND, Shader.TileMode.CLAMP); degradeH = getHeight(); }
+                pFond.setShader(degrade);
+            }
+            c.drawRoundRect(r, rr, rr, pFond); pFond.setShader(null);
+            pBord.setColor(plein ? col : Neon.alpha(col, 0.55f)); c.drawRoundRect(r, rr, rr, pBord);
+            pTexte.setColor(plein ? Neon.FOND : (raisonGrise != null ? Neon.ETEINT : Neon.TEXTE));
+        } else {
+            pBord.setColor(col); pFond.setShader(null); pFond.setColor(plein ? col : Neon.attenue(col, 0.12f));
+            c.drawRoundRect(r, rr, rr, pFond); c.drawRoundRect(r, rr, rr, pBord);
+            pTexte.setColor(plein ? Neon.FOND : col);
+        }
+        pTexte.setTypeface(Theme.corps());
         float ty = getHeight() / 2f - (pTexte.descent() + pTexte.ascent()) / 2;
         c.drawText(texte, getWidth() / 2f, ty, pTexte);
+        if (appuye && Theme.avance() && Theme.animations()) c.restore();
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {

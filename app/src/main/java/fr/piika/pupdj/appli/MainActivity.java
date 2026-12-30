@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(Neon.FOND); getWindow().setNavigationBarColor(Neon.FOND);
         Langues.appliquerChoix(this);
+        fr.piika.pupdj.appli.vues.Theme.charger(this);
         moteur = Moteur.de(this);
         boolean premiereFois = !Moteur.dejaRestaure; Moteur.dejaRestaure = true;
         construire();
@@ -53,16 +54,22 @@ public class MainActivity extends Activity {
 
     /** (Re)construit tout l'écran : sert aussi au changement de langue. */
     public void construire() {
-        LinearLayout racine = new LinearLayout(this); racine.setOrientation(LinearLayout.VERTICAL); racine.setBackgroundColor(Neon.FOND);
+        LinearLayout racine = new LinearLayout(this); racine.setOrientation(LinearLayout.VERTICAL); racine.setBackground(fr.piika.pupdj.appli.vues.Fonds.general(this));
         HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false);
         LinearLayout barre = new LinearLayout(this); barre.setGravity(Gravity.CENTER_VERTICAL);
         pages = new Page[]{ new PageTable(this), new PageEffets(this), new PageSortie(this), new PageLaunchpad(this),
                 new PageIA(this), new PageBibliotheque(this), new PageReglages(this) };
         String[] noms = { L.t("TABLE"), L.t("EFFETS"), L.t("SORTIE"), L.t("LAUNCHPAD"), L.t("IA"), L.t("MUSIQUE"), L.t("RÉGLAGES") };
         int[] couleurs = { Neon.CYAN, Neon.ROSE, Neon.VERT, Neon.JAUNE, Neon.VIOLET, Neon.CYAN, Neon.GRIS };
+        TextView logo = new TextView(this);
+        android.text.SpannableString ls = new android.text.SpannableString("PUP DJ");
+        ls.setSpan(new android.text.style.ForegroundColorSpan(Neon.ROSE), 0, 3, 0); ls.setSpan(new android.text.style.ForegroundColorSpan(Neon.CYAN), 4, 6, 0);
+        logo.setText(ls); logo.setTextSize(18); logo.setTypeface(fr.piika.pupdj.appli.vues.Theme.titre());
+        if (fr.piika.pupdj.appli.vues.Theme.avance()) logo.setShadowLayer(Neon.dp(this, 10), 0, 0, Neon.ROSE);
+        logo.setPadding(Neon.dpi(this, 10), 0, Neon.dpi(this, 8), 0); barre.addView(logo);
         onglets = new BoutonNeon[noms.length];
         for (int i = 0; i < noms.length; i++) { final int k = i; onglets[i] = new BoutonNeon(this, noms[i], couleurs[i]).action(() -> montrer(k)); barre.addView(onglets[i]); }
-        barreEtat = new TextView(this); barreEtat.setTextColor(Neon.GRIS); barreEtat.setTextSize(11); barreEtat.setPadding(Neon.dpi(this, 10), 0, 0, 0);
+        barreEtat = new TextView(this); barreEtat.setTextColor(Neon.GRIS); barreEtat.setTextSize(11); barreEtat.setTypeface(fr.piika.pupdj.appli.vues.Theme.chiffres()); barreEtat.setPadding(Neon.dpi(this, 10), 0, 0, 0);
         barre.addView(barreEtat);
         hs.addView(barre); racine.addView(hs);
         conteneur = new FrameLayout(this);

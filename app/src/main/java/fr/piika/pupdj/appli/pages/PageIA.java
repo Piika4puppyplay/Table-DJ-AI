@@ -52,10 +52,12 @@ public final class PageIA implements Page {
         BoutonNeon bk = new BoutonNeon(a, L.t("Grosse caisse"), Neon.VIOLET); bk.allume(grosseCaisse);
         bk.action(() -> { grosseCaisse = !grosseCaisse; bk.allume(grosseCaisse); });
         Potard temp = new Potard(a, L.t("Audace"), 0.3, 1.6, 0.9, Neon.VIOLET).format("%.2f").ecouteur(v -> temperature = v);
-        l2.addView(bm); l2.addView(bt); l2.addView(bk); l2.addView(temp);
+        l2.addView(bm); l2.addView(bt); l2.addView(bk);
         l2.addView(new BoutonNeon(a, L.t("INVENTER ▶ platine"), Neon.VERT).action(this::inventer));
         l2.addView(new BoutonNeon(a, L.t("Exporter en MIDI"), Neon.VIOLET).action(this::exporterMidi));
         c.addView(defile(l2));
+        // Le bouton rotatif reste hors de la rangée qui défile sur le côté (sinon les deux gestes se gênent).
+        LinearLayout lt = Outils.ligne(a); lt.addView(temp, new LinearLayout.LayoutParams(Neon.dpi(a, 90), -2)); c.addView(lt);
 
         c.addView(Outils.titre(a, L.t("MODÈLE (format ONNX standard)"), Neon.VIOLET));
         LinearLayout l3 = Outils.ligne(a);

@@ -27,8 +27,8 @@ public final class PageTable implements Page {
         }
         // mixeur
         LinearLayout m = Outils.panneau(a);
-        xf = new Curseur(a, "A ◀ CROSSFADER ▶ B", false, -1, 1, 0, Neon.VIOLET).format("%+.2f").ecouteur(v -> t.crossfader = v);
-        xf.valeur(t.crossfader); m.addView(xf, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 46)));
+        xf = new Curseur(a, "A ◀ CROSSFADER ▶ B", false, -1, 1, 0, Neon.VIOLET).format("%+.2f").os().ecouteur(v -> t.crossfader = v);
+        xf.valeur(t.crossfader); m.addView(xf, new LinearLayout.LayoutParams(-1, Neon.dpi(a, Theme.avance() ? 60 : 46)));
         LinearLayout l1 = Outils.ligne(a);
         rec = new BoutonNeon(a, "⏺ REC", Neon.ROUGE).action(this::basculerEnregistrement);
         BoutonNeon courbe = new BoutonNeon(a, L.t("Courbe douce"), Neon.VIOLET);

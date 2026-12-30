@@ -35,6 +35,13 @@ public final class PageReglages implements Page {
         HorizontalScrollView hp = new HorizontalScrollView(a); hp.addView(p2); c.addView(hp);
         c.addView(Outils.texte(a, L.t("Platines ensemble : combien de morceaux peuvent jouer en même temps (superpositions seulement si les tonalités et les tempos vont ensemble). Audace : 0 = sage, 1 = très créatif. Part jouée min. : avant une sortie en plein morceau."), Neon.GRIS, 11));
 
+        c.addView(Outils.titre(a, L.t("AFFICHAGE"), Neon.ROSE));
+        LinearLayout af = Outils.ligne(a);
+        af.addView(bascule(a, L.t("Thème avancé"), Theme.avance(), v -> { Theme.avance(a, v); a.construire(); }));
+        af.addView(bascule(a, L.t("Animations"), Theme.animations(), v -> { Theme.animations(a, v); a.construire(); }));
+        c.addView(af);
+        c.addView(Outils.texte(a, L.t("Thème avancé : relief, pattes, os, halos et polices PUP MIX. Coupe-le si la table rame : tu retrouves le mode simple, plus léger. Animations : éclats des pads et petits rebonds des boutons."), Neon.GRIS, 11));
+
         c.addView(Outils.titre(a, L.t("LANGUE"), Neon.CYAN));
         c.addView(Outils.texte(a, L.t("Langue actuelle :") + " " + L.nom(), Neon.TEXTE, 12));
         LinearLayout l = Outils.ligne(a);
