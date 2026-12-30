@@ -94,9 +94,19 @@ public final class Moteur {
             }
             journal.panne(L.t("Sauvegardes IA"), L.t("Aucune sauvegarde saine : l'IA concernée repart de zéro."));
         }
-        if (melodie == null) melodie = new ReseauMelodie(System.nanoTime());
+        if (melodie == null) melodie = preAppris();
+        if (corpus == null) corpus = corpusPreAppris();
         if (memoire == null) memoire = new MemoireMix();
         if (corpus == null) corpus = new Corpus();
+    }
+
+    /** L'IA mélodie livrée pré-apprise (bases électro/techno/house/trance, générées par règles). */
+    public ReseauMelodie preAppris() {
+        try (InputStream in = ctx.getAssets().open("melodie-preapprise.onnx")) { return ReseauMelodie.depuisOnnx(lireTout(in, 8 << 20)); }
+        catch (IOException e) { journal.panne(L.t("IA mélodie"), L.t("Pré-apprentissage livré illisible : l'IA part de zéro.") + " " + e.getMessage()); return new ReseauMelodie(System.nanoTime()); }
+    }
+    public Corpus corpusPreAppris() {
+        try (InputStream in = ctx.getAssets().open("corpus-preappris.txt")) { return Corpus.lire(in); } catch (IOException e) { return new Corpus(); }
     }
 
     /** Recharge les IA après la restauration d'une sauvegarde choisie par l'utilisateur. */

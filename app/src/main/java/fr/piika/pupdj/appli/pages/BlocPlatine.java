@@ -46,7 +46,9 @@ final class BlocPlatine {
         });
         cote = new BoutonNeon(a, "A", coul).action(() -> pl.cote = pl.cote == Platine.Cote.A ? Platine.Cote.B : pl.cote == Platine.Cote.B ? Platine.Cote.AUCUN : Platine.Cote.A);
         BoutonNeon moins = poussee("◀", -0.04), plus = poussee("▶▶", 0.04);
-        b.addView(lecture); b.addView(cue); b.addView(sync); b.addView(entree); b.addView(sortie); b.addView(boucle); b.addView(cote); b.addView(moins); b.addView(plus);
+        boolean simple = fr.piika.pupdj.appli.Session.vueSimple(a);
+        b.addView(lecture); b.addView(cue); b.addView(sync);
+        if (!simple) { b.addView(entree); b.addView(sortie); b.addView(boucle); b.addView(cote); b.addView(moins); b.addView(plus); }
         HorizontalScrollView hb = new HorizontalScrollView(a); hb.addView(b); vue.addView(hb);
 
         tempo = new Curseur(a, L.t("Tempo %"), false, -pl.plageTempo * 100, pl.plageTempo * 100, 0, coul).format("%+.2f")
@@ -61,7 +63,8 @@ final class BlocPlatine {
         aigus = new Potard(a, L.t("Aigus"), -26, 6, 0, coul).ecouteur(v -> pl.eq.aigusDb = v); aigus.valeur(pl.eq.aigusDb);
         filtre = new Potard(a, L.t("Filtre"), -1, 1, 0, coul).format("%+.2f").ecouteur(v -> pl.filtre.valeur = v); filtre.valeur(pl.filtre.valeur);
         k.addView(volume, new LinearLayout.LayoutParams(Neon.dpi(a, 44), Neon.dpi(a, 96)));
-        for (Potard p : new Potard[]{graves, mediums, aigus, filtre}) k.addView(p, Outils.poids(1));
+        // Vue simple : volume + filtre seulement ; tout le reste reste réglable en vue complète.
+        for (Potard p : simple ? new Potard[]{filtre} : new Potard[]{graves, mediums, aigus, filtre}) k.addView(p, Outils.poids(1));
         vue.addView(k);
     }
 

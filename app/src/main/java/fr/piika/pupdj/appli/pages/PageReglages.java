@@ -15,6 +15,26 @@ public final class PageReglages implements Page {
     public PageReglages(MainActivity a) {
         this.a = a;
         LinearLayout c = Outils.colonne(a);
+        c.addView(Outils.titre(a, "🤖 " + L.t("PILOTE AUTO"), Neon.VERT));
+        var r = a.moteur.pilote.reglages; var pil = a.moteur.pilote;
+        LinearLayout p1 = Outils.ligne(a);
+        Potard couches = new Potard(a, L.t("Platines ensemble"), 1, 4, 3, Neon.VERT).format("%.0f"); couches.valeur(r.couchesMax);
+        couches.ecouteur(v -> { r.couchesMax = (int) Math.round(v); pil.sauverReglages(); });
+        Potard audace = new Potard(a, L.t("Audace"), 0, 1, 0.5, Neon.VERT).format("%.2f"); audace.valeur(r.audace);
+        audace.ecouteur(v -> { r.audace = v; pil.sauverReglages(); });
+        Potard part = new Potard(a, L.t("Part jouée min."), 0.3, 0.9, 0.6, Neon.VERT).format("%.2f"); part.valeur(r.partMinimale);
+        part.ecouteur(v -> { r.partMinimale = v; pil.sauverReglages(); });
+        p1.addView(couches, Outils.poids(1)); p1.addView(audace, Outils.poids(1)); p1.addView(part, Outils.poids(1));
+        c.addView(p1);
+        LinearLayout p2 = Outils.ligne(a);
+        p2.addView(bascule(a, L.t("Superpositions"), r.superpositions, v -> { r.superpositions = v; pil.sauverReglages(); }));
+        p2.addView(bascule(a, L.t("Entrées/sorties en plein morceau"), r.coupesEnPleinMorceau, v -> { r.coupesEnPleinMorceau = v; pil.sauverReglages(); }));
+        p2.addView(bascule(a, L.t("Coupures et reprises"), r.pausesReprises, v -> { r.pausesReprises = v; pil.sauverReglages(); }));
+        p2.addView(bascule(a, L.t("Effets de sortie"), r.effetsAuto, v -> { r.effetsAuto = v; pil.sauverReglages(); }));
+        p2.addView(bascule(a, L.t("Laisser jouer jusqu'au bout"), r.laisserJouer, v -> { r.laisserJouer = v; pil.sauverReglages(); }));
+        HorizontalScrollView hp = new HorizontalScrollView(a); hp.addView(p2); c.addView(hp);
+        c.addView(Outils.texte(a, L.t("Platines ensemble : combien de morceaux peuvent jouer en même temps (superpositions seulement si les tonalités et les tempos vont ensemble). Audace : 0 = sage, 1 = très créatif. Part jouée min. : avant une sortie en plein morceau."), Neon.GRIS, 11));
+
         c.addView(Outils.titre(a, L.t("LANGUE"), Neon.CYAN));
         c.addView(Outils.texte(a, L.t("Langue actuelle :") + " " + L.nom(), Neon.TEXTE, 12));
         LinearLayout l = Outils.ligne(a);
@@ -56,6 +76,13 @@ public final class PageReglages implements Page {
                 + L.t("Modules séparés : moteur audio, analyse (tempo, tonalité, mélodie), IA mélodie, IA mémoire de mix, interface.") + "\n"
                 + L.t("Le cœur (sans Android) est prêt à être porté sous PuppyOS."), Neon.TEXTE, 12));
         vue = Outils.defilant(a, c);
+    }
+
+    interface SurBool { void v(boolean b); }
+    private static BoutonNeon bascule(MainActivity a, String nom, boolean depart, SurBool s) {
+        BoutonNeon b = new BoutonNeon(a, nom, Neon.VERT); b.allume(depart);
+        b.action(() -> { boolean n = !b.allume(); b.allume(n); s.v(n); });
+        return b;
     }
 
     @Override public View vue() { remplirJournal(); return vue; }

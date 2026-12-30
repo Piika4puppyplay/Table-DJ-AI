@@ -19,3 +19,8 @@ Java sans AndroidX, aucune permission Internet, aucune permission de stockage.
 GitHub Actions (`.github/workflows/table-dj.yml`) à chaque envoi sur la branche `table-dj`.
 Signature : secrets `TABLE_DJ_KEYSTORE_B64`, `TABLE_DJ_KEYSTORE_PASS`, `TABLE_DJ_KEY_ALIAS`, `TABLE_DJ_KEY_PASS`.
 Sans eux, l'APK est signé en debug (il faut désinstaller l'ancien avant chaque nouvelle version).
+
+## Pré-apprentissage
+`app/src/main/assets/melodie-preapprise.onnx` est produit par `tests/PreApprentissage.java`
+(3 millions d'exemples de mélodies générées par règles de théorie musicale, ~2 min) :
+`javac -d /tmp/c $(find app/src/main/java/fr/piika/pupdj/coeur -name '*.java') tests/PreApprentissage.java && java -cp /tmp/c PreApprentissage app/src/main/assets`

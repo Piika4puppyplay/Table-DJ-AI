@@ -20,6 +20,12 @@ public final class Table {
     public volatile boolean courbeCoupe;        // false = douce, true = coupe nette (scratch)
     public volatile double volumeGeneral = 0.9;
     public volatile float niveauG, niveauD;
+    public final Automate automate = new Automate();
+    /** Horloge de la table, en temps, calée sur la platine de référence (les temps tombent sur les entiers). */
+    public volatile double horloge;
+    /** Platine de référence imposée (pilote auto) ; null = la plus forte. */
+    public volatile Platine reference;
+    private Platine refPrecedente; private double decalage, dernierBpm;
 
     private final float[] tl = new float[BLOC], tr = new float[BLOC];
 
@@ -37,6 +43,16 @@ public final class Table {
         }
         Platine meneuse = meneuse();
         double tps = meneuse == null ? Double.NaN : meneuse.tempsEcoules();
+        if (!Double.isNaN(tps)) {
+            if (meneuse != refPrecedente) { decalage = Math.round(horloge - tps); refPrecedente = meneuse; }
+            horloge = tps + decalage;
+            dernierBpm = meneuse.bpmJoue();
+        } else {
+            // Rien ne joue (ex. pause sur le temps) : l'horloge continue au dernier tempo connu.
+            refPrecedente = null;
+            if (dernierBpm > 0) horloge += dernierBpm / 60.0 * n / Piste.FE;
+        }
+        automate.avancer(horloge);
         launchpad.horloge(Double.isNaN(tps) ? Double.NaN : tps * 4);
         launchpad.mixer(l, r, n);
         eq10.traiter(l, r, n);
@@ -77,6 +93,7 @@ public final class Table {
 
     /** La platine qui joue le plus fort : la référence du tempo général. */
     public Platine meneuse() {
+        Platine r = reference; if (r != null && r.lecture && r.piste != null) return r;
         Platine m = null; double best = -1;
         for (Platine p : platines) {
             if (p.piste == null || !p.lecture) continue;

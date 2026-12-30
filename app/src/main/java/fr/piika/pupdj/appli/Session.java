@@ -83,6 +83,9 @@ public final class Session {
     }
     public static void dossiers(Context c, java.util.List<String> l) { pr(c).edit().putString("dossiers", new JSONArray(l).toString()).apply(); }
 
+    public static boolean vueSimple(Context c) { return pr(c).getBoolean("vueSimple", true); }
+    public static void vueSimple(Context c, boolean v) { pr(c).edit().putBoolean("vueSimple", v).apply(); }
+
     public static String langue(Context c) { return pr(c).getString("langue", ""); }
     public static void langue(Context c, String fichier) { pr(c).edit().putString("langue", fichier).apply(); }
 }

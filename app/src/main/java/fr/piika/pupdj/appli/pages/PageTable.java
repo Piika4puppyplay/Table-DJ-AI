@@ -39,7 +39,12 @@ public final class PageTable implements Page {
             else if (fr.piika.pupdj.appli.Session.dossiers(a).isEmpty()) a.message(L.t("Aucun morceau : ajoute un dossier dans l'onglet MUSIQUE."));
             else a.moteur.pilote.demarrer();
         });
-        l1.addView(rec); l1.addView(pilote); l1.addView(courbe);
+        boolean simple = fr.piika.pupdj.appli.Session.vueSimple(a);
+        BoutonNeon vueB = new BoutonNeon(a, simple ? L.t("Vue complète") : L.t("Vue simple"), Neon.GRIS)
+                .action(() -> { fr.piika.pupdj.appli.Session.vueSimple(a, !simple); a.construire(); });
+        BoutonNeon reglerPilote = new BoutonNeon(a, "⚙", Neon.VERT).action(() -> a.montrer(6));
+        reglerPilote.setContentDescription(L.t("Réglages du pilote auto"));
+        l1.addView(rec); l1.addView(pilote); l1.addView(reglerPilote); if (!simple) l1.addView(courbe); l1.addView(vueB);
         Curseur vg = new Curseur(a, L.t("Général"), false, 0, 1, 0.9, Neon.VERT).ecouteur(v -> t.volumeGeneral = v); vg.valeur(t.volumeGeneral);
         l1.addView(vg, Outils.poids(1));
         m.addView(l1);

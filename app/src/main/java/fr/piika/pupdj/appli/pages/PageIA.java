@@ -61,8 +61,10 @@ public final class PageIA implements Page {
         LinearLayout l3 = Outils.ligne(a);
         l3.addView(new BoutonNeon(a, L.t("Exporter (ONNX)"), Neon.VIOLET).action(() -> exporter("melodie-ia.onnx", () -> a.moteur.melodie.versOnnx())));
         l3.addView(new BoutonNeon(a, L.t("Importer (ONNX)"), Neon.VIOLET).action(() -> importer(true)));
-        l3.addView(new BoutonNeon(a, L.t("Remettre à zéro"), Neon.ROUGE).action(() -> a.confirmer(L.t("Effacer ce que l'IA mélodie a appris ?"), L.t("Pense à exporter le modèle avant si tu veux le garder."), () -> {
-            a.moteur.melodie = new ReseauMelodie(System.nanoTime()); a.moteur.corpus = new Corpus(); a.moteur.sauverIA(); })));
+        l3.addView(new BoutonNeon(a, L.t("Revenir au pré-apprentissage"), Neon.ROUGE).action(() -> a.confirmer(L.t("Revenir à l'IA d'origine (pré-apprise) ?"), L.t("Ce que l'IA a appris de ta musique sera retiré. Une sauvegarde est faite avant : tu pourras y revenir."), () -> {
+            if (occupe()) return;
+            try { a.moteur.sauverIA(); a.moteur.sauvegardes.creer(L.t("Avant retour au pré-apprentissage")); } catch (IOException e) { a.moteur.journal.attention(L.t("Sauvegardes IA"), e.getMessage()); }
+            a.moteur.melodie = a.moteur.preAppris(); a.moteur.corpus = a.moteur.corpusPreAppris(); a.moteur.sauverIA(); })));
         c.addView(defile(l3));
         c.addView(Outils.texte(a, L.t("Le fichier .onnx s'ouvre avec ONNX Runtime, PyTorch, Netron… Entrée « contexte » : 16 double-croches × 50 jetons ; sortie « probabilites » : la note suivante."), Neon.GRIS, 11));
 

@@ -1,6 +1,7 @@
 import fr.piika.pupdj.coeur.analyse.*;
 import fr.piika.pupdj.coeur.ia.*;
 import fr.piika.pupdj.coeur.platine.*;
+import fr.piika.pupdj.coeur.analyse.Structure;
 import java.nio.file.*;
 import java.util.*;
 
@@ -129,6 +130,29 @@ public class TestsCoeur {
         fr.piika.pupdj.coeur.journal.Journal jn = new fr.piika.pupdj.coeur.journal.Journal();
         jn.panne("Fichier", "test\tavec tab"); jn.info("IA", "ok"); fr.piika.pupdj.coeur.journal.Journal jn2 = new fr.piika.pupdj.coeur.journal.Journal(); jn2.depuisTexte(jn.enTexte());
         verifier(jn2.liste().size() == 2 && jn2.liste().get(1).niveau == fr.piika.pupdj.coeur.journal.Journal.Niveau.PANNE, "journal : écrit puis relu");
+
+        // 5 quater. Mix créatif : superposition en plein morceau sur le temps, sans graves, puis sortie ; coupure et reprise
+        int[] longue = new int[16 * 16 * 12]; for (int q = 0; q < longue.length; q++) longue[q] = melodie[q % melodie.length];
+        Piste principaleP = Synthe.rendre(longue, 128, true, "principale"); principaleP.bpm = 128; principaleP.premierTemps = 0; principaleP.tonaliteCamelot = 8; principaleP.mineur = true;
+        Piste coucheP = Synthe.rendre(Melodie.transposer(longue, 0), 126, true, "couche"); coucheP.bpm = 126; coucheP.premierTemps = 0; coucheP.tonaliteCamelot = 8; coucheP.mineur = true;
+        Table tc = new Table(); tc.platines[0].piste = principaleP; tc.platines[0].lecture = true; tc.platines[2].piste = coucheP; tc.reference = tc.platines[0];
+        ReglagesPilote rp = new ReglagesPilote(); rp.audace = 1; rp.pausesReprises = true;
+        PiloteCreatif pc = new PiloteCreatif(); Random hr = new Random(2);
+        double debutCouche = -1, finCouche = -1, gravesCouche = 0; int coupures = 0; boolean enPhase = true; boolean etaitArretee = false;
+        for (int b = 0; b < 44100 * 120 / Table.BLOC; b++) {
+            tc.calculer(l, rr, Table.BLOC);
+            if (b % 86 == 0) { pc.decider(tc, tc.platines[0], tc.platines[2].lecture ? null : tc.platines[2], rp, hr); if (pc.derniereAction.startsWith("coupure")) coupures++; pc.derniereAction = ""; }
+            Platine c3 = tc.platines[2];
+            if (c3.lecture && debutCouche < 0) { debutCouche = tc.horloge; gravesCouche = c3.eq.gravesDb; }
+            if (c3.lecture && debutCouche >= 0) { double dph = Math.abs(c3.phaseTemps() - tc.platines[0].phaseTemps()); if (Math.min(dph, 1 - dph) > 0.05 && c3.gainAuto > 0.5) enPhase = false; }
+            if (!c3.lecture && debutCouche >= 0 && finCouche < 0) finCouche = tc.horloge;
+            if (!tc.platines[0].lecture) etaitArretee = true;
+        }
+        verifier(debutCouche >= 0 && Math.abs(debutCouche - Math.round(debutCouche / 16) * 16) < 0.2, "superposition entrée sur un quart de phrase (temps " + String.format("%.2f", debutCouche) + ")");
+        verifier(gravesCouche <= -26, "superposition sans graves (une seule basse à la fois)");
+        verifier(enPhase, "superposition calée en phase sur la principale");
+        verifier(finCouche > debutCouche, "superposition ressortie en fondu (temps " + String.format("%.1f", finCouche) + ")");
+        verifier(coupures > 0 && etaitArretee && tc.platines[0].lecture, "coupure sur le temps puis reprise (" + coupures + ")");
 
         // 6. Fichiers hostiles : octets abîmés au hasard → refus propre (IOException), jamais de plantage
         Random h = new Random(99); int plantages = 0; String premier = "";
