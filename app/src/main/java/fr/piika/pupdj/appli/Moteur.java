@@ -40,6 +40,7 @@ public final class Moteur {
     public final SauvegardesIA sauvegardes;
     public final CacheAnalyse cache;
     public PiloteAuto pilote;
+    public Lumieres lumieres;
     /** Les avis sur ce que l'IA joue seule (module à part). */
     public AvisIA avis;
     public volatile float[] dernierEnchainement;   // caractéristiques du dernier enchaînement fini (à noter)
@@ -62,6 +63,7 @@ public final class Moteur {
         avis = new AvisIA(this, c.getFilesDir());
         table.launchpad.ecouteurJam = (pad, pas) -> { if (pilote != null && pilote.actif) avis.padDeLIA(pad, pas); };
         pilote = new PiloteAuto(this, c);
+        lumieres = new Lumieres(this, c);
         demarrer();
     }
 

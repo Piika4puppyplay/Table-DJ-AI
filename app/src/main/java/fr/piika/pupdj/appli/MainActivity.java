@@ -35,7 +35,8 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     public Moteur moteur;
     private FrameLayout conteneur; private Page[] pages; private BoutonNeon[] onglets; private int pageActive = -1;
-    private TextView barreEtat; private PopupAvis popup; private View fond;
+    private TextView barreEtat; private PopupAvis popup; private View fond; private FrameLayout cadre, disco;
+    public EcranFestival ecranFestival;
     private final Runnable tic = new Runnable() { public void run() { if (pageActive >= 0) pages[pageActive].rafraichir(); majEtat(); ui.postDelayed(this, 40); } };
 
     @Override protected void onCreate(Bundle b) {
@@ -46,6 +47,7 @@ public class MainActivity extends Activity {
         fr.piika.pupdj.appli.vues.Theme.charger(this);
         moteur = Moteur.de(this);
         boolean premiereFois = !Moteur.dejaRestaure; Moteur.dejaRestaure = true;
+        ecranFestival = new EcranFestival(this, moteur);
         construire();
         moteur.journal.ecouteur = e -> { if (e.niveau != fr.piika.pupdj.coeur.journal.Journal.Niveau.INFO) ui.post(() -> message("⚠ " + e.domaine + " : " + e.message)); };
         if (premiereFois) restaurer();
@@ -82,7 +84,8 @@ public class MainActivity extends Activity {
         hs.addView(barre); racine.addView(hs);
         conteneur = new FrameLayout(this);
         racine.addView(conteneur, new LinearLayout.LayoutParams(-1, 0, 1));
-        FrameLayout cadre = new FrameLayout(this); cadre.addView(racine, new FrameLayout.LayoutParams(-1, -1));
+        if (disco != null) { disco = null; moteur.lumieres.spectateurs--; }
+        cadre = new FrameLayout(this); cadre.addView(racine, new FrameLayout.LayoutParams(-1, -1));
         popup = new PopupAvis(this, cadre); moteur.avis.demandeur = popup::montrer;
         fond = racine;
         setContentView(cadre);
@@ -108,7 +111,7 @@ public class MainActivity extends Activity {
         String x = s.toString(); if (!x.contentEquals(barreEtat.getText())) barreEtat.setText(x);
     }
 
-    @Override protected void onDestroy() { if (moteur != null && moteur.avis.demandeur != null) moteur.avis.demandeur = null; super.onDestroy(); }
+    @Override protected void onDestroy() { if (ecranFestival != null) ecranFestival.fermer(); if (moteur != null && moteur.avis.demandeur != null) moteur.avis.demandeur = null; super.onDestroy(); }
 
     @Override protected void onResume() { super.onResume(); ui.post(tic); stopService(new Intent(this, ServiceLecture.class)); }
     @Override protected void onPause() {
@@ -197,4 +200,32 @@ public class MainActivity extends Activity {
         }
     }
     public File dossierEnregistrements() { File d = new File(getExternalFilesDir(null), "enregistrements"); d.mkdirs(); return d; }
+
+    /**
+     * Plein écran DISCOTHÈQUE : le téléphone devient une lumière qui suit le mix.
+     * Toucher = fermer ; appui long tenu = stroboscope (si le strobo est permis dans les réglages).
+     */
+    public void discotheque() {
+        FrameLayout f = new FrameLayout(this);
+        f.addView(new fr.piika.pupdj.appli.vues.VueLumiere(this, EcranFestival.source(moteur), false), new FrameLayout.LayoutParams(-1, -1));
+        TextView aide = new TextView(this); aide.setTextColor(0xB0FFFFFF); aide.setTextSize(12); aide.setShadowLayer(6, 0, 0, 0xFF000000);
+        aide.setText(L.t("Touche pour fermer") + (moteur.lumieres.reglages.strobo ? " · " + L.t("appui long tenu : stroboscope") : ""));
+        aide.setPadding(24, 24, 24, 24);
+        f.addView(aide, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        var sp = moteur.lumieres.spectacle; final boolean[] long_ = {false};
+        Runnable strobo = () -> { long_[0] = true; sp.stroboManuel = true; };
+        f.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN: long_[0] = false; ui.postDelayed(strobo, 350); return true;
+                case android.view.MotionEvent.ACTION_UP: case android.view.MotionEvent.ACTION_CANCEL:
+                    ui.removeCallbacks(strobo); sp.stroboManuel = false;
+                    if (!long_[0] && e.getActionMasked() == android.view.MotionEvent.ACTION_UP) { cadre.removeView(f); if (disco == f) { disco = null; moteur.lumieres.spectateurs--; } }
+                    return true;
+            }
+            return true;
+        });
+        if (disco != null) return;
+        disco = f; moteur.lumieres.spectateurs++;
+        cadre.addView(f, new FrameLayout.LayoutParams(-1, -1));
+    }
 }

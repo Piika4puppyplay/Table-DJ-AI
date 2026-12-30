@@ -15,6 +15,8 @@ public final class Fete {
         if (!Double.isNaN(phaseTemps)) { phase = phaseTemps; tempsPhase = android.os.SystemClock.uptimeMillis(); }
     }
     public static boolean active() { return active; }
+    /** « Écran qui clignote » (réglage lumières) : la lueur du fond prend la couleur du chef lumière et flashe avec le strobo. */
+    public static volatile boolean ecranActif, flash; public static volatile int couleurScene;
     /** 1 juste sur le temps, puis descend vers 0 avant le temps suivant. */
     public static float battement() {
         if (!active) return 0;

@@ -50,7 +50,8 @@ public final class PageTable implements Page {
                 .action(() -> { fr.piika.pupdj.appli.Session.vueSimple(a, !simple); a.construire(); });
         BoutonNeon reglerPilote = new BoutonNeon(a, "⚙", Neon.VERT).action(() -> a.montrer(6));
         reglerPilote.setContentDescription(L.t("Réglages du pilote auto"));
-        l1.addView(rec); l1.addView(pilote); l1.addView(reglerPilote); if (!simple) l1.addView(courbe); l1.addView(vueB);
+        l1.addView(rec); l1.addView(pilote); l1.addView(reglerPilote);
+        BoutonNeon disco = new BoutonNeon(a, "🪩", Neon.VIOLET).action(a::discotheque); disco.setContentDescription(L.t("Plein écran discothèque")); l1.addView(disco); if (!simple) l1.addView(courbe); l1.addView(vueB);
         Curseur vg = new Curseur(a, L.t("Général"), false, 0, 1, 0.9, Neon.VERT).ecouteur(v -> t.volumeGeneral = v); vg.valeur(t.volumeGeneral);
         l1.addView(vg, Outils.poids(1));
         m.addView(l1);

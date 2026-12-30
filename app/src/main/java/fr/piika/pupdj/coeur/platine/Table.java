@@ -23,6 +23,8 @@ public final class Table {
     public volatile double volumeGeneral = 0.9;
     /** Mix de l'IA en pause : ses gestes programmés et son enchaînement attendent, rien ne se décale. */
     public volatile boolean pilotageGele;
+    /** L'oreille des lumières (graves, grosse caisse, drops), sur la sortie générale. */
+    public final fr.piika.pupdj.coeur.lumiere.Oreille oreille = new fr.piika.pupdj.coeur.lumiere.Oreille(Piste.FE);
     private boolean etaitGele; private double horlogeGel;
     public volatile float niveauG, niveauD;
     public final Automate automate = new Automate();
@@ -72,6 +74,7 @@ public final class Table {
         for (int i = 0; i < n; i++) { l[i] *= vg; r[i] *= vg; }
         limiteur.traiter(l, r, n);
         ecouterPourLeJuge(l, r, n);
+        oreille.ecouter(l, r, n);
         float pl = 0, pr = 0;
         for (int i = 0; i < n; i++) { pl = Math.max(pl, Math.abs(l[i])); pr = Math.max(pr, Math.abs(r[i])); }
         niveauG = Math.max(pl, niveauG * 0.85f); niveauD = Math.max(pr, niveauD * 0.85f);

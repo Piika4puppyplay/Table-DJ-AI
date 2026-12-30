@@ -67,10 +67,17 @@ public final class Fonds {
         @Override public void draw(Canvas c) {
             c.drawColor(Neon.FOND); Rect b = getBounds();
             c.drawRect(b, pattes); c.drawRect(b, lueur);
-            if (Fete.active()) {
+            if (Fete.ecranActif) {
+                // Écran qui clignote : la couleur du chef lumière, flash blanc avec le stroboscope.
+                int col = Fete.couleurScene | 0xFF000000;
+                fete.setColor(0xFFFFFFFF); fete.setShader(new RadialGradient(b.centerX(), b.exactCenterY(), Math.max(1, b.width() * 0.9f), Neon.alpha(col, 0.55f), Neon.alpha(col, 0.12f), Shader.TileMode.CLAMP));
+                c.drawRect(b, fete); fete.setShader(null);
+                if (Fete.flash) { fete.setColor(0x99FFFFFF); c.drawRect(b, fete); }
+                invalidateSelf();
+            } else if (Fete.active()) {
                 // Néons de fête : une lueur dont la couleur tourne et qui bat sur le temps.
                 int col = Color.HSVToColor(new float[]{260 + 120 * (float) Math.sin(Fete.teinte() * 2 * Math.PI), 0.8f, 1f});
-                fete.setShader(new RadialGradient(b.centerX(), b.bottom, Math.max(1, b.width() * 0.8f), Neon.alpha(col, 0.10f + 0.22f * Fete.battement()), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                fete.setColor(0xFFFFFFFF); fete.setShader(new RadialGradient(b.centerX(), b.bottom, Math.max(1, b.width() * 0.8f), Neon.alpha(col, 0.10f + 0.22f * Fete.battement()), Color.TRANSPARENT, Shader.TileMode.CLAMP));
                 c.drawRect(b, fete);
                 invalidateSelf();
             }

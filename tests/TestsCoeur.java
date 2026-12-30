@@ -324,6 +324,47 @@ public class TestsCoeur {
             verifier(!couchePartie && fige && couche && phase && Math.abs(entree9 - attendu9) < 0.3 && !tp.enchaineur.actif() && tp.platines[1].lecture,
                     "pause du mix de l'IA : enchaînement et couche programmée figés, puis reprise en phase (entrée au temps " + String.format("%.2f/%.2f ", entree9, attendu9) + couchePartie + fige + couche + phase + tp.enchaineur.actif() + tp.platines[1].lecture + ")");
         }
+        // 10. Lumières : oreille (grosse caisse, drops) et chef lumière (strobo plafonné, fumée sage)
+        {
+            ReseauMelodie pre10 = ReseauMelodie.depuisOnnx(Files.readAllBytes(Paths.get(System.getProperty("pupdj.racine", System.getProperty("user.dir")), "app/src/main/assets/melodie-preapprise.onnx")));
+            Compositeur.Partition pt = Compositeur.composer(pre10, longue, 128, 9, true, Compositeur.Genre.TECHNO, 96, 0.5, 7);
+            Piste mo = RenduMorceau.rendre(pt, "lum", null);
+            int kicks = 0; for (byte k10 : pt.kick) if (k10 > 0) kicks++;
+            fr.piika.pupdj.coeur.lumiere.Oreille o10 = new fr.piika.pupdj.coeur.lumiere.Oreille(44100);
+            fr.piika.pupdj.coeur.lumiere.Spectacle sp = new fr.piika.pupdj.coeur.lumiere.Spectacle(); sp.materiel = true;
+            fr.piika.pupdj.coeur.lumiere.ReglagesLumiere rl = new fr.piika.pupdj.coeur.lumiere.ReglagesLumiere();
+            rl.rgb = true; rl.strobo = true; rl.fumee = true; rl.stroboMax = 50; rl.fumeePause = 90;
+            int blocL = 441; float[] l10 = new float[blocL], r10 = new float[blocL];
+            int flashs = 0, maxParSeconde = 0, fumees = 0, torches = 0; boolean avantFlash = false, avantFumee = false; int[] parSeconde = new int[400]; boolean couleur = false;
+            java.util.Set<fr.piika.pupdj.coeur.lumiere.Spectacle.Ambiance> vues = new java.util.HashSet<>();
+            int n10 = mo.pcm.length / 2;
+            for (int d10 = 0; d10 + blocL <= n10; d10 += blocL) {
+                for (int i = 0; i < blocL; i++) { l10[i] = mo.pcm[2 * (d10 + i)] / 32768f; r10[i] = mo.pcm[2 * (d10 + i) + 1] / 32768f; }
+                o10.ecouter(l10, r10, blocL);
+                double horl = (d10 + blocL) / 44100.0 * 128 / 60;
+                fr.piika.pupdj.coeur.lumiere.Spectacle.Scene sc = sp.avancer(blocL / 44100.0, o10, horl, 128, true, -1, rl);
+                vues.add(sc.ambiance);
+                if (sc.flash && !avantFlash) { flashs++; parSeconde[d10 / 44100]++; } avantFlash = sc.flash;
+                if (sc.fumee > 0 && !avantFumee) fumees++; avantFumee = sc.fumee > 0;
+                if (sc.torche) torches++;
+                if (!sc.flash && (sc.dmx[0] != 0 || sc.dmx[1] != 0 || sc.dmx[2] != 0)) couleur = true;
+            }
+            for (int x10 : parSeconde) maxParSeconde = Math.max(maxParSeconde, x10);
+            double secondes10 = n10 / 44100.0;
+            verifier(Math.abs(o10.coups - kicks) < kicks * 0.15, "oreille : " + o10.coups + " coups de grosse caisse entendus pour " + kicks + " joués");
+            verifier(o10.drops >= 1 && o10.drops <= 3, "oreille : " + o10.drops + " drop(s) repéré(s) (" + pt.plan() + ")");
+            verifier(flashs > 0 && maxParSeconde <= 8 && fumees >= 1 && fumees <= 1 + (int) (secondes10 / 90) && torches == 0 && couleur && vues.contains(fr.piika.pupdj.coeur.lumiere.Spectacle.Ambiance.DROP),
+                    "chef lumière : strobo au drop (" + flashs + " flashs, " + maxParSeconde + "/s au plus, plafond 8), " + fumees + " bouffée(s) de fumée, torche éteinte si non permise, ambiances " + vues);
+            fr.piika.pupdj.coeur.lumiere.Spectacle sp2 = new fr.piika.pupdj.coeur.lumiere.Spectacle(); rl.strobo = false; rl.fumee = true; boolean flash2 = false, fum2 = false;
+            fr.piika.pupdj.coeur.lumiere.Oreille o11 = new fr.piika.pupdj.coeur.lumiere.Oreille(44100);
+            for (int d10 = 0; d10 + blocL <= n10; d10 += blocL) {
+                for (int i = 0; i < blocL; i++) { l10[i] = mo.pcm[2 * (d10 + i)] / 32768f; r10[i] = mo.pcm[2 * (d10 + i) + 1] / 32768f; }
+                o11.ecouter(l10, r10, blocL);
+                var sc = sp2.avancer(blocL / 44100.0, o11, (d10 + blocL) / 44100.0 * 128 / 60, 128, true, -1, rl);
+                if (sc.flash) flash2 = true; if (sc.fumee > 0) fum2 = true;
+            }
+            verifier(!flash2 && !fum2, "chef lumière : strobo coupé = aucun flash ; sans matériel = aucune fumée");
+        }
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);
     }

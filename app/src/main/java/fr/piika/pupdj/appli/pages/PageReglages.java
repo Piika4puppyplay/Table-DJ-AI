@@ -62,6 +62,13 @@ public final class PageReglages implements Page {
         c.addView(fo);
         c.addView(Outils.texte(a, L.t("Coupe ce dont tu ne te sers pas : le bouton et l'onglet disparaissent, rien d'autre ne change."), Neon.GRIS, 11));
 
+        // Personnaliser : lumières (torche, écran, RGB, strobo) et mode festival (matériel)
+        PanneauLumieres pl = new PanneauLumieres(a); pl.vue.setVisibility(PanneauLumieres.ouvert ? View.VISIBLE : View.GONE);
+        BoutonNeon perso = new BoutonNeon(a, "✨ " + L.t("PERSONNALISER : lumières et festival") + " ▾", Neon.JAUNE);
+        perso.action(() -> { boolean v = pl.vue.getVisibility() != View.VISIBLE; pl.vue.setVisibility(v ? View.VISIBLE : View.GONE); perso.allume(v); PanneauLumieres.ouvert = v; });
+        perso.allume(PanneauLumieres.ouvert);
+        c.addView(perso, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 50))); c.addView(pl.vue);
+
         c.addView(Outils.titre(a, L.t("AFFICHAGE"), Neon.ROSE));
         LinearLayout af = Outils.ligne(a);
         af.addView(bascule(a, L.t("Thème avancé"), Theme.avance(), v -> { Theme.avance(a, v); a.construire(); }));
