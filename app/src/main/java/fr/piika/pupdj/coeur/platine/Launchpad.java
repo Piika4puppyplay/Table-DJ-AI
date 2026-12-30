@@ -19,6 +19,7 @@ public final class Launchpad {
 
     public void frapper(int i) { if (sons[i] == null) return; if (enBoucle[i] && joue[i]) { joue[i] = false; return; } pos[i] = 0; joue[i] = true; }
     public boolean joue(int i) { return joue[i]; }
+    public boolean joueQuelquechose() { for (boolean b : joue) if (b) return true; return false; }
     public void toutArreter() { java.util.Arrays.fill(joue, false); }
 
     /** Ajoute les pads en cours au mélange. */

@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+// La clé de signature n'est JAMAIS dans le dépôt : GitHub Actions la donne
+// par des variables d'environnement (secrets). Sans elle, on construit en debug.
+def ksPath = System.getenv('PUP_KEYSTORE')
+
+android {
+    namespace 'fr.piika.pupdj'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'fr.piika.pupdj'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        release {
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword System.getenv('PUP_KEYSTORE_PASS')
+                keyAlias System.getenv('PUP_KEY_ALIAS')
+                keyPassword System.getenv('PUP_KEY_PASS')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (ksPath) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

@@ -1,0 +1,84 @@
+name: Table DJ - tests et APK
+
+on:
+  push:
+    branches: [table-dj]
+    paths-ignore: ['**.md']
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Tests du cœur (sans Android) + vérification des modèles ONNX par ONNX Runtime.
+      - name: Tests du cœur et de l'export ONNX
+        run: |
+          pip install --quiet onnx onnxruntime numpy
+          sh tests/lancer.sh "$RUNNER_TEMP/tests"
+          python3 -I tests/textes.py
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      # La clé de signature vient des secrets GitHub, jamais du dépôt.
+      - name: Clé de signature
+        env:
+          KS_B64: ${{ secrets.TABLE_DJ_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/table-dj.jks"
+            echo "PUP_KEYSTORE=$RUNNER_TEMP/table-dj.jks" >> "$GITHUB_ENV"
+            echo "SIGNE=oui" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Pas de clé : APK de debug (ne pourra pas être mis à jour par-dessus)."
+            echo "SIGNE=non" >> "$GITHUB_ENV"
+          fi
+
+      - name: Construire
+        env:
+          PUP_KEYSTORE_PASS: ${{ secrets.TABLE_DJ_KEYSTORE_PASS }}
+          PUP_KEY_ALIAS: ${{ secrets.TABLE_DJ_KEY_ALIAS }}
+          PUP_KEY_PASS: ${{ secrets.TABLE_DJ_KEY_PASS }}
+        run: |
+          if [ "$SIGNE" = "oui" ]; then
+            gradle :app:assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk "table-dj-${{ github.run_number }}.apk"
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk "table-dj-${{ github.run_number }}.apk"
+          fi
+          sha256sum table-dj-*.apk | tee SHA256.txt
+          rm -f "$RUNNER_TEMP/table-dj.jks"
+          cp "$RUNNER_TEMP/tests/melodie.onnx" melodie-exemple.onnx
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: table-dj-apk
+          path: |
+            table-dj-*.apk
+            SHA256.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: table-dj-v1.0-${{ github.run_number }}
+          name: Table DJ 1.0 (construction ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          files: |
+            table-dj-*.apk
+            SHA256.txt
+            melodie-exemple.onnx
+          body: |
+            APK de la Table DJ (4 platines + IA). Signé : ${{ env.SIGNE }}.
+            Empreinte SHA-256 dans SHA256.txt. melodie-exemple.onnx = modèle de test produit par les tests.

@@ -1,0 +1,139 @@
+package fr.piika.pupdj.appli.pages;
+
+import android.view.View;
+import android.widget.*;
+import fr.piika.pupdj.appli.MainActivity;
+import fr.piika.pupdj.appli.Page;
+import fr.piika.pupdj.appli.vues.*;
+import fr.piika.pupdj.coeur.analyse.Tonalite;
+import fr.piika.pupdj.coeur.ia.MemoireMix;
+import fr.piika.pupdj.coeur.langue.L;
+import fr.piika.pupdj.coeur.platine.*;
+
+/** La table : 4 platines, crossfader, enregistrement et enchaînements par IA. */
+public final class PageTable implements Page {
+    private final MainActivity a; private final View vue; private final BlocPlatine[] blocs = new BlocPlatine[4];
+    private final BoutonNeon rec, lancer, aime, aimePas; private final Curseur xf; private final TextView conseil;
+    private int source = 0, cible = 1; private Enchaineur.Style style = Enchaineur.Style.NORMAL;
+    private final BoutonNeon bSource, bCible, bStyle;
+    private volatile float[] dernierEnchainement;
+
+    public PageTable(MainActivity a) {
+        this.a = a; Table t = a.moteur.table;
+        LinearLayout c = Outils.colonne(a);
+        for (int r = 0; r < 2; r++) {
+            LinearLayout l = Outils.ligne(a); l.setBaselineAligned(false);
+            for (int k = 0; k < 2; k++) { int n = r * 2 + k; blocs[n] = new BlocPlatine(a, n); l.addView(blocs[n].vue, Outils.poids(1)); }
+            c.addView(l);
+        }
+        // mixeur
+        LinearLayout m = Outils.panneau(a);
+        xf = new Curseur(a, "A ◀ CROSSFADER ▶ B", false, -1, 1, 0, Neon.VIOLET).format("%+.2f").ecouteur(v -> t.crossfader = v);
+        xf.valeur(t.crossfader); m.addView(xf, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 46)));
+        LinearLayout l1 = Outils.ligne(a);
+        rec = new BoutonNeon(a, "⏺ REC", Neon.ROUGE).action(this::basculerEnregistrement);
+        BoutonNeon courbe = new BoutonNeon(a, L.t("Courbe douce"), Neon.VIOLET);
+        courbe.action(() -> { t.courbeCoupe = !t.courbeCoupe; courbe.texte(t.courbeCoupe ? L.t("Courbe coupe") : L.t("Courbe douce")); });
+        if (t.courbeCoupe) courbe.texte(L.t("Courbe coupe"));
+        l1.addView(rec); l1.addView(courbe);
+        Curseur vg = new Curseur(a, L.t("Général"), false, 0, 1, 0.9, Neon.VERT).ecouteur(v -> t.volumeGeneral = v); vg.valeur(t.volumeGeneral);
+        l1.addView(vg, Outils.poids(1));
+        m.addView(l1);
+        // enchaînements
+        m.addView(Outils.titre(a, L.t("ENCHAÎNEMENT AUTOMATIQUE"), Neon.VIOLET));
+        LinearLayout l2 = Outils.ligne(a);
+        bSource = new BoutonNeon(a, "", Neon.PLATINES[source]).action(() -> a.choisir(L.t("Platine qui sort"), noms(), i -> { source = i; maj(); }));
+        bCible = new BoutonNeon(a, "", Neon.PLATINES[cible]).action(() -> a.choisir(L.t("Platine qui entre"), noms(), i -> { cible = i; maj(); }));
+        bStyle = new BoutonNeon(a, "", Neon.VIOLET).action(() -> a.choisir(L.t("Style d'enchaînement"),
+                new String[]{L.t("Agressif (4 temps, coupure + écho)"), L.t("Normal (16 temps, fondu, graves échangés)"), L.t("Superposition (32 temps, les deux ensemble)")},
+                i -> { style = Enchaineur.Style.values()[i]; maj(); }));
+        BoutonNeon ia = new BoutonNeon(a, L.t("Conseil IA"), Neon.VIOLET).action(this::conseilIA);
+        lancer = new BoutonNeon(a, L.t("ENCHAÎNER"), Neon.VERT).action(this::lancerOuAnnuler);
+        l2.addView(bSource); l2.addView(Outils.texte(a, " → ", Neon.GRIS, 14)); l2.addView(bCible); l2.addView(bStyle); l2.addView(ia); l2.addView(lancer);
+        HorizontalScrollView h2 = new HorizontalScrollView(a); h2.addView(l2); m.addView(h2);
+        conseil = Outils.texte(a, "", Neon.GRIS, 11); m.addView(conseil);
+        LinearLayout l3 = Outils.ligne(a);
+        aime = new BoutonNeon(a, "👍 " + L.t("j'aime"), Neon.VERT).action(() -> noter(1));
+        aimePas = new BoutonNeon(a, "👎 " + L.t("bof"), Neon.ROSE).action(() -> noter(0));
+        l3.addView(Outils.texte(a, L.t("Noter le dernier enchaînement (l'IA apprend tes goûts) :") + " ", Neon.GRIS, 11)); l3.addView(aime); l3.addView(aimePas);
+        m.addView(l3);
+        c.addView(m);
+        vue = Outils.defilant(a, c);
+        t.enchaineur.ecouteur = (s, ci, st, annule) -> {
+            Piste ps = s.piste, pc = ci.piste;
+            float[] x = MemoireMix.caracteristiques(ps == null ? 0 : ps.bpm, pc == null ? 0 : pc.bpm, distance(ps, pc), st);
+            if (annule) { a.moteur.memoire.apprendre(x, 0.2); dernierEnchainement = null; }
+            else dernierEnchainement = x;
+        };
+        maj();
+    }
+
+    private String[] noms() { String[] n = new String[4]; for (int i = 0; i < 4; i++) { Piste p = a.moteur.table.platines[i].piste; n[i] = L.t("Platine") + " " + (i + 1) + (p == null ? "" : " — " + p.titre); } return n; }
+
+    private static int distance(Piste a, Piste b) {
+        if (a == null || b == null) return 3;
+        return Tonalite.distanceCamelot(a.tonaliteCamelot, a.mineur, b.tonaliteCamelot, b.mineur);
+    }
+
+    private void maj() {
+        bSource.texte(L.t("Sort") + " " + (source + 1)); bSource.couleur(Neon.PLATINES[source]);
+        bCible.texte(L.t("Entre") + " " + (cible + 1)); bCible.couleur(Neon.PLATINES[cible]);
+        bStyle.texte(style == Enchaineur.Style.AGRESSIF ? L.t("Agressif") : style == Enchaineur.Style.NORMAL ? L.t("Normal") : L.t("Superposition"));
+        Piste ps = a.moteur.table.platines[source].piste, pc = a.moteur.table.platines[cible].piste;
+        if (ps != null && pc != null && ps.bpm > 0 && pc.bpm > 0) {
+            int d = distance(ps, pc);
+            double n = a.moteur.memoire.note(MemoireMix.caracteristiques(ps.bpm, pc.bpm, d, style));
+            String harmo = d == 0 ? L.t("même tonalité") : d == 1 ? L.t("tonalités voisines (mix harmonique)") : d == 2 ? L.t("tonalités assez proches") : L.t("tonalités éloignées : risque de fausses notes");
+            conseil.setText(String.format("%s %.1f/10 · %s · Δ %.1f BPM", L.t("Note de l'IA :"), n * 10, harmo, Math.abs(ps.bpm - pc.bpm)));
+        } else conseil.setText(L.t("Charge un morceau sur les deux platines pour que l'IA note l'enchaînement."));
+    }
+
+    private void conseilIA() {
+        Piste ps = a.moteur.table.platines[source].piste, pc = a.moteur.table.platines[cible].piste;
+        if (ps == null || pc == null || ps.bpm <= 0 || pc.bpm <= 0) { a.message(L.t("Charge un morceau sur les deux platines pour que l'IA note l'enchaînement.")); return; }
+        style = a.moteur.memoire.meilleurStyle(ps.bpm, pc.bpm, distance(ps, pc)); maj();
+        // Compétence DJ : où sortir ? Fin de phrase de 32 temps la plus proche après la position actuelle.
+        Platine s = a.moteur.table.platines[source];
+        if (s.pointSortie < 0 && ps.tramesParTemps() > 0) {
+            double phrase = 32 * ps.tramesParTemps(), x = (s.position() - ps.premierTemps) / phrase;
+            double sortie = ps.premierTemps + Math.ceil(x) * phrase - style.temps * ps.tramesParTemps();
+            if (sortie <= s.position()) sortie += phrase;
+            if (sortie < ps.trames) { s.pointSortie = sortie; a.message(L.t("Point de sortie posé sur la prochaine fin de phrase (32 temps).")); }
+        }
+    }
+
+    private void lancerOuAnnuler() {
+        Table t = a.moteur.table;
+        if (t.enchaineur.actif()) { t.enchaineur.annuler(); return; }
+        String refus = t.enchaineur.lancer(t.platines[source], t.platines[cible], style);
+        if (refus != null) a.message(L.t(refus));
+    }
+
+    private void noter(double v) {
+        float[] x = dernierEnchainement;
+        if (x == null) { a.message(L.t("Aucun enchaînement terminé à noter.")); return; }
+        a.moteur.memoire.apprendre(x, v); dernierEnchainement = null; a.moteur.sauverIA(); maj();
+        a.message(L.t("Merci ! L'IA a retenu ta note."));
+    }
+
+    private void basculerEnregistrement() {
+        Enregistreur e = a.moteur.table.enregistreur;
+        if (e.actif()) { java.io.File f = e.arreter(); a.message(L.t("Enregistré :") + " " + (f == null ? "?" : f.getName()) + " — " + L.t("voir l'onglet MUSIQUE")); return; }
+        String nom = "mix-" + new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.FRANCE).format(new java.util.Date()) + ".wav";
+        try { e.demarrer(new java.io.File(a.dossierEnregistrements(), nom)); } catch (java.io.IOException ex) { a.message(L.t("Enregistrement impossible :") + " " + ex.getMessage()); }
+    }
+
+    @Override public View vue() { return vue; }
+
+    private int compteur;
+    @Override public void rafraichir() {
+        for (BlocPlatine b : blocs) b.rafraichir();
+        Table t = a.moteur.table;
+        rec.allume(t.enregistreur.actif());
+        boolean act = t.enchaineur.actif();
+        lancer.texte(act ? L.t("ANNULER") + String.format(" %d%%", (int) (t.enchaineur.progression() * 100)) : L.t("ENCHAÎNER"));
+        lancer.allume(act);
+        if (Math.abs(xf.valeur() - t.crossfader) > 0.001) xf.valeur(t.crossfader);
+        if (++compteur % 25 == 0) maj();
+    }
+}

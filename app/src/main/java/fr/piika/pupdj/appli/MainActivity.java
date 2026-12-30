@@ -1,0 +1,189 @@
+package fr.piika.pupdj.appli;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.*;
+import fr.piika.pupdj.appli.pages.*;
+import fr.piika.pupdj.appli.vues.BoutonNeon;
+import fr.piika.pupdj.appli.vues.Neon;
+import fr.piika.pupdj.coeur.langue.L;
+import fr.piika.pupdj.coeur.platine.Piste;
+import java.io.File;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * L'écran principal : la barre d'onglets et la page affichée. Ne contient
+ * aucune logique de mix : elle est dans le moteur et dans chaque page.
+ */
+public class MainActivity extends Activity {
+    public interface SurUri { void recu(Uri u); }
+    private final Map<Integer, SurUri> attentes = new HashMap<>(); private int prochainCode = 100;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    public Moteur moteur;
+    private FrameLayout conteneur; private Page[] pages; private BoutonNeon[] onglets; private int pageActive = -1;
+    private TextView barreEtat;
+    private final Runnable tic = new Runnable() { public void run() { if (pageActive >= 0) pages[pageActive].rafraichir(); majEtat(); ui.postDelayed(this, 40); } };
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setStatusBarColor(Neon.FOND); getWindow().setNavigationBarColor(Neon.FOND);
+        Langues.appliquerChoix(this);
+        moteur = Moteur.de(this);
+        boolean premiereFois = !Moteur.dejaRestaure; Moteur.dejaRestaure = true;
+        construire();
+        if (premiereFois) restaurer();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+    }
+
+    /** (Re)construit tout l'écran : sert aussi au changement de langue. */
+    public void construire() {
+        LinearLayout racine = new LinearLayout(this); racine.setOrientation(LinearLayout.VERTICAL); racine.setBackgroundColor(Neon.FOND);
+        HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout barre = new LinearLayout(this); barre.setGravity(Gravity.CENTER_VERTICAL);
+        pages = new Page[]{ new PageTable(this), new PageEffets(this), new PageSortie(this), new PageLaunchpad(this),
+                new PageIA(this), new PageBibliotheque(this), new PageReglages(this) };
+        String[] noms = { L.t("TABLE"), L.t("EFFETS"), L.t("SORTIE"), L.t("LAUNCHPAD"), L.t("IA"), L.t("MUSIQUE"), L.t("RÉGLAGES") };
+        int[] couleurs = { Neon.CYAN, Neon.ROSE, Neon.VERT, Neon.JAUNE, Neon.VIOLET, Neon.CYAN, Neon.GRIS };
+        onglets = new BoutonNeon[noms.length];
+        for (int i = 0; i < noms.length; i++) { final int k = i; onglets[i] = new BoutonNeon(this, noms[i], couleurs[i]).action(() -> montrer(k)); barre.addView(onglets[i]); }
+        barreEtat = new TextView(this); barreEtat.setTextColor(Neon.GRIS); barreEtat.setTextSize(11); barreEtat.setPadding(Neon.dpi(this, 10), 0, 0, 0);
+        barre.addView(barreEtat);
+        hs.addView(barre); racine.addView(hs);
+        conteneur = new FrameLayout(this);
+        racine.addView(conteneur, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(racine);
+        int p = pageActive < 0 ? 0 : pageActive; pageActive = -1; montrer(p);
+    }
+
+    public void montrer(int i) {
+        if (i == pageActive) return;
+        pageActive = i; conteneur.removeAllViews(); conteneur.addView(pages[i].vue());
+        for (int k = 0; k < onglets.length; k++) onglets[k].allume(k == i);
+    }
+
+    private void majEtat() {
+        var t = moteur.table; StringBuilder s = new StringBuilder();
+        double bpm = t.bpmGeneral(); if (bpm > 0) s.append(String.format("%.1f BPM  ", bpm));
+        if (t.enregistreur.actif()) s.append("⏺ ").append(String.format("%d:%02d  ", (int) t.enregistreur.secondes() / 60, (int) t.enregistreur.secondes() % 60));
+        if (t.limiteur.reductionDb < -0.5) s.append(L.t("limiteur")).append(String.format(" %.1f dB  ", t.limiteur.reductionDb));
+        if (moteur.erreurSon != null) s.append(moteur.erreurSon);
+        String x = s.toString(); if (!x.contentEquals(barreEtat.getText())) barreEtat.setText(x);
+    }
+
+    @Override protected void onResume() { super.onResume(); ui.post(tic); stopService(new Intent(this, ServiceLecture.class)); }
+    @Override protected void onPause() {
+        super.onPause(); ui.removeCallbacks(tic);
+        Session.sauver(this, moteur.table); moteur.sauverIA();
+        if (moteur.occupe()) {
+            Intent s = new Intent(this, ServiceLecture.class);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
+        }
+    }
+
+    // ---------- fichiers (sélecteur Android : aucune permission de stockage) ----------
+    public void ouvrirFichier(String[] types, SurUri suite) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(types.length == 1 ? types[0] : "*/*");
+        if (types.length > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types);
+        lancer(i, suite);
+    }
+    public void creerFichier(String nom, String type, SurUri suite) {
+        lancer(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, nom), suite);
+    }
+    public void ouvrirDossier(SurUri suite) { lancer(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), suite); }
+
+    private void lancer(Intent i, SurUri suite) {
+        int code = prochainCode++; attentes.put(code, suite);
+        try { startActivityForResult(i, code); } catch (Exception e) { attentes.remove(code); message(L.t("Aucun sélecteur de fichiers sur ce téléphone.")); }
+    }
+
+    @Override protected void onActivityResult(int code, int res, Intent d) {
+        SurUri s = attentes.remove(code);
+        if (s == null || res != RESULT_OK || d == null || d.getData() == null) return;
+        Uri u = d.getData();
+        try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | (d.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION)); }
+        catch (Exception ignore) { } // pas grave : le fichier reste lisible pendant cette séance
+        s.recu(u);
+    }
+
+    // ---------- chargement des morceaux ----------
+    public static final String[] TYPES_AUDIO = {"audio/*", "application/ogg", "video/mp4"};
+
+    public void chargerSurPlatine(int n, Uri u, double pos, double bpm, double premier) {
+        var pl = moteur.table.platines[n];
+        if (pl.lecture) { message(L.t("Mets la platine en pause avant de changer de morceau.")); return; }
+        moteur.etatChargement[n] = L.t("Chargement…");
+        moteur.travail.execute(() -> {
+            try {
+                Piste p = Decodeur.decoder(this, u, pct -> moteur.etatChargement[n] = L.t("Décodage") + " " + pct + " %");
+                pl.piste = null;
+                if (bpm > 0) { p.bpm = bpm; p.premierTemps = premier; moteur.etatChargement[n] = L.t("Tonalité…"); Moteur.analyserTonalite(p); }
+                else { moteur.etatChargement[n] = L.t("Analyse du tempo et de la tonalité…"); Moteur.analyser(p); }
+                if (pos <= 0) { pl.pointEntree = -1; pl.pointSortie = -1; pl.boucle = false; pl.boucleDebut = pl.boucleFin = -1; pl.repere = p.premierTemps; }
+                pl.piste = p; pl.sauter(pos > 0 ? pos : p.premierTemps);
+                moteur.etatChargement[n] = null;
+            } catch (Exception e) {
+                moteur.etatChargement[n] = null;
+                ui.post(() -> message(L.t("Platine") + " " + (n + 1) + " : " + e.getMessage()));
+            }
+        });
+    }
+
+    public void chargerPad(int pad, Uri u) {
+        moteur.travail.execute(() -> {
+            try {
+                Piste p = Decodeur.decoder(this, u, null);
+                if (p.secondes() > 30) throw new java.io.IOException(L.t("Son trop long pour un pad : 30 secondes au maximum."));
+                moteur.table.launchpad.sons[pad] = p; moteur.table.launchpad.noms[pad] = p.titre;
+            } catch (Exception e) { ui.post(() -> message(L.t("Pad") + " " + (pad + 1) + " : " + e.getMessage())); }
+        });
+    }
+
+    private void restaurer() {
+        Session.restaurer(this, moteur.table, new Session.Chargeur() {
+            public void charger(int i, String s, double pos, double bpm, double prem) { chargerSurPlatine(i, Uri.parse(s), pos, bpm, prem); }
+            public void chargerPad(int i, String s) { MainActivity.this.chargerPad(i, Uri.parse(s)); }
+        });
+    }
+
+    // ---------- petits outils d'interface ----------
+    public void message(String m) { Toast.makeText(this, m, Toast.LENGTH_LONG).show(); }
+    public void surUi(Runnable r) { ui.post(r); }
+
+    public interface SurChoix { void choisi(int i); }
+    public void choisir(String titre, String[] options, SurChoix c) {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(titre).setItems(options, (d, i) -> c.choisi(i)).show();
+    }
+    public void confirmer(String titre, String texte, Runnable oui) {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(titre).setMessage(texte)
+                .setPositiveButton(L.t("Oui"), (d, w) -> oui.run()).setNegativeButton(L.t("Annuler"), null).show();
+    }
+
+    public byte[] lireUri(Uri u, int max) throws java.io.IOException {
+        try (InputStream in = getContentResolver().openInputStream(u)) { if (in == null) throw new java.io.IOException(L.t("Fichier illisible.")); return Moteur.lireTout(in, max); }
+    }
+    public void ecrireUri(Uri u, byte[] d) throws java.io.IOException {
+        try (java.io.OutputStream o = getContentResolver().openOutputStream(u, "wt")) { if (o == null) throw new java.io.IOException(L.t("Écriture impossible.")); o.write(d); }
+    }
+    public void copierVersUri(File f, Uri u) throws java.io.IOException {
+        try (java.io.OutputStream o = getContentResolver().openOutputStream(u, "wt"); InputStream in = new java.io.FileInputStream(f)) {
+            if (o == null) throw new java.io.IOException(L.t("Écriture impossible."));
+            byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n);
+        }
+    }
+    public File dossierEnregistrements() { File d = new File(getExternalFilesDir(null), "enregistrements"); d.mkdirs(); return d; }
+}
