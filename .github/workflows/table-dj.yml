@@ -2,7 +2,7 @@ name: Table DJ - tests et APK
 
 on:
   push:
-    branches: [table-dj]
+    branches: [table-dj, main]
     paths-ignore: ['**.md']
   workflow_dispatch: {}
 
