@@ -15,11 +15,14 @@ public final class PageTable implements Page {
     private final MainActivity a; private final View vue; private final BlocPlatine[] blocs = new BlocPlatine[4];
     private final BoutonNeon rec, lancer, aime, aimePas, pilote; private final TextView etatPilote; private final Curseur xf; private final TextView conseil;
     private int source = 0, cible = 1; private Enchaineur.Style style = Enchaineur.Style.NORMAL;
-    private final BoutonNeon bSource, bCible, bStyle;
+    private final BoutonNeon bSource, bCible, bStyle; private final BoutonNeon toutIA;
 
     public PageTable(MainActivity a) {
         this.a = a; Table t = a.moteur.table;
         LinearLayout c = Outils.colonne(a);
+        // Le gros bouton : l'IA joue tout le dossier seule (même chose que SET IA).
+        toutIA = new BoutonNeon(a, "", Neon.ROSE).action(PageSetIA.basculer(a));
+        c.addView(toutIA, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 56)));
         for (int r = 0; r < 2; r++) {
             LinearLayout l = Outils.ligne(a); l.setBaselineAligned(false);
             for (int k = 0; k < 2; k++) { int n = r * 2 + k; blocs[n] = new BlocPlatine(a, n); l.addView(blocs[n].vue, Outils.poids(1)); }
@@ -137,6 +140,7 @@ public final class PageTable implements Page {
         Table t = a.moteur.table;
         rec.allume(t.enregistreur.actif());
         pilote.allume(a.moteur.pilote.actif);
+        toutIA.texte(a.moteur.pilote.actif ? "■ " + L.t("ARRÊTER LE SET DE L'IA") : "🤖 ▶ " + L.t("LIRE TOUT AVEC L'IA")); toutIA.allume(a.moteur.pilote.actif);
         String ep = a.moteur.pilote.actif ? "🤖 " + a.moteur.pilote.etat : "";
         if (!ep.contentEquals(etatPilote.getText())) etatPilote.setText(ep);
         boolean act = t.enchaineur.actif();

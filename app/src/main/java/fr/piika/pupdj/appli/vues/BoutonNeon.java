@@ -45,6 +45,10 @@ public class BoutonNeon extends View {
             if (appuye && Theme.animations()) { c.save(); c.scale(0.95f, 0.95f, getWidth() / 2f, getHeight() / 2f); }
             if (plein) {
                 Neon.halo(c, r, rr, col, Neon.dp(getContext(), 2.2f));
+                if (Fete.active() && allume) { // l'IA mixe : les boutons allumés battent la mesure
+                    Neon.halo(c, r, rr, col, Neon.dp(getContext(), 1.5f + 3.5f * Fete.battement()));
+                    postInvalidateOnAnimation();
+                }
                 pFond.setShader(null); pFond.setColor(col);
             } else {
                 if (degrade == null || degradeH != getHeight()) { degrade = new LinearGradient(0, 0, 0, getHeight(), Neon.PANNEAU2, Neon.FOND, Shader.TileMode.CLAMP); degradeH = getHeight(); }

@@ -32,6 +32,7 @@ public final class PageReglages implements Page {
         p2.addView(bascule(a, L.t("Coupures et reprises"), r.pausesReprises, v -> { r.pausesReprises = v; pil.sauverReglages(); }));
         p2.addView(bascule(a, L.t("Effets de sortie"), r.effetsAuto, v -> { r.effetsAuto = v; pil.sauverReglages(); }));
         p2.addView(bascule(a, L.t("Laisser jouer jusqu'au bout"), r.laisserJouer, v -> { r.laisserJouer = v; pil.sauverReglages(); }));
+        p2.addView(bascule(a, L.t("Pads joués par l'IA"), r.padsIA, v -> { r.padsIA = v; pil.sauverReglages(); }));
         HorizontalScrollView hp = new HorizontalScrollView(a); hp.addView(p2); c.addView(hp);
         c.addView(Outils.texte(a, L.t("Platines ensemble : combien de morceaux peuvent jouer en même temps (superpositions seulement si les tonalités et les tempos vont ensemble). Audace : 0 = sage, 1 = très créatif. Part jouée min. : avant une sortie en plein morceau."), Neon.GRIS, 11));
 

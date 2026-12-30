@@ -43,18 +43,25 @@ public final class PiloteAuto {
         var p = pr(); var r = reglages;
         r.couchesMax = p.getInt("couches", 3); r.audace = p.getFloat("audace", 0.5f); r.superpositions = p.getBoolean("superpositions", true);
         r.coupesEnPleinMorceau = p.getBoolean("coupes", true); r.pausesReprises = p.getBoolean("pauses", true); r.effetsAuto = p.getBoolean("effets", true);
-        r.laisserJouer = p.getBoolean("laisser", false); r.partMinimale = p.getFloat("part", 0.6f);
+        r.laisserJouer = p.getBoolean("laisser", false); r.partMinimale = p.getFloat("part", 0.6f); r.padsIA = p.getBoolean("pads", true);
     }
     public void sauverReglages() {
         var r = reglages;
         pr().edit().putInt("couches", r.couchesMax).putFloat("audace", (float) r.audace).putBoolean("superpositions", r.superpositions)
                 .putBoolean("coupes", r.coupesEnPleinMorceau).putBoolean("pauses", r.pausesReprises).putBoolean("effets", r.effetsAuto)
-                .putBoolean("laisser", r.laisserJouer).putFloat("part", (float) r.partMinimale).apply();
+                .putBoolean("laisser", r.laisserJouer).putFloat("part", (float) r.partMinimale).putBoolean("pads", r.padsIA).apply();
     }
 
-    public void demarrer() { joues.clear(); enPanne.clear(); derniereLecture = 0; arme = false; chargementVers = -1; actif = true; etat = L.t("Démarrage…"); m.journal.info(L.t("Pilote auto"), L.t("Démarré.")); }
+    private boolean jamAvant;
+    /** Relit les dossiers de musique (appelé à chaque ouverture de l'appli). */
+    public void relireDossiers() { derniereLecture = 0; new Thread(() -> { try { lireBibliotheque(); } catch (Throwable t) { m.journal.attention(L.t("Pilote auto"), String.valueOf(t)); } }, "relire-dossiers").start(); }
+    /** Nombre de morceaux trouvés dans tes dossiers. */
+    public int morceaux() { return bibliotheque.size(); }
+
+    public void demarrer() { jamAvant = m.table.launchpad.jamIA; joues.clear(); enPanne.clear(); derniereLecture = 0; arme = false; chargementVers = -1; actif = true; etat = L.t("Démarrage…"); m.journal.info(L.t("Pilote auto"), L.t("Démarré.")); }
     public void arreter() {
         actif = false; arme = false; if (m.table.enchaineur.actif()) m.table.enchaineur.annuler();
+        m.table.launchpad.jamIA = jamAvant;
         m.table.automate.annulerTout(); m.table.reference = null; principale = null; etat = "";
         for (Platine p : m.table.platines) { if (p.gainAuto < 1 && p.lecture) p.gainAuto = 1; } m.journal.info(L.t("Pilote auto"), L.t("Arrêté : tu reprends la main.")); }
 
@@ -76,6 +83,9 @@ public final class PiloteAuto {
 
     private void pas() {
         Table t = m.table;
+        // Pads joués par l'IA pendant le set (seulement si elle a appris tes habitudes de pads).
+        boolean jam = reglages.padsIA && t.launchpad.ia.saitQuelqueChose();
+        if (jam != t.launchpad.jamIA && (jam || !jamAvant)) t.launchpad.jamIA = jam;
         if (System.currentTimeMillis() - derniereLecture > 5 * 60_000 || bibliotheque.isEmpty()) lireBibliotheque();
         if (bibliotheque.isEmpty()) { etat = L.t("Aucun morceau : ajoute un dossier dans l'onglet MUSIQUE."); return; }
         if (chargementVers >= 0) { etat = L.t("Chargement du morceau suivant…"); if (m.etatChargement[chargementVers] == null && t.platines[chargementVers].piste != null) chargementVers = -1; return; }

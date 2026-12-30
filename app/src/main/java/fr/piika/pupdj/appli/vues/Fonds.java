@@ -50,6 +50,7 @@ public final class Fonds {
     }
 
     private static final class General extends Drawable {
+        private final Paint fete = new Paint();
         private final Paint lueur = new Paint(), pattes = new Paint(Paint.ANTI_ALIAS_FLAG); private final float pas;
         private Bitmap motif;
         General(Context c) { pas = Neon.dp(c, 64); }
@@ -66,6 +67,13 @@ public final class Fonds {
         @Override public void draw(Canvas c) {
             c.drawColor(Neon.FOND); Rect b = getBounds();
             c.drawRect(b, pattes); c.drawRect(b, lueur);
+            if (Fete.active()) {
+                // Néons de fête : une lueur dont la couleur tourne et qui bat sur le temps.
+                int col = Color.HSVToColor(new float[]{260 + 120 * (float) Math.sin(Fete.teinte() * 2 * Math.PI), 0.8f, 1f});
+                fete.setShader(new RadialGradient(b.centerX(), b.bottom, Math.max(1, b.width() * 0.8f), Neon.alpha(col, 0.10f + 0.22f * Fete.battement()), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                c.drawRect(b, fete);
+                invalidateSelf();
+            }
         }
         @Override public void setAlpha(int a) { }
         @Override public void setColorFilter(ColorFilter f) { }

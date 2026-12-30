@@ -19,6 +19,7 @@ import fr.piika.pupdj.appli.vues.BoutonNeon;
 import fr.piika.pupdj.appli.vues.Neon;
 import fr.piika.pupdj.coeur.langue.L;
 import fr.piika.pupdj.coeur.platine.Piste;
+import fr.piika.pupdj.coeur.platine.Platine;
 import java.io.File;
 import java.io.InputStream;
 import java.util.HashMap;
@@ -34,7 +35,7 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     public Moteur moteur;
     private FrameLayout conteneur; private Page[] pages; private BoutonNeon[] onglets; private int pageActive = -1;
-    private TextView barreEtat;
+    private TextView barreEtat; private PopupAvis popup; private View fond;
     private final Runnable tic = new Runnable() { public void run() { if (pageActive >= 0) pages[pageActive].rafraichir(); majEtat(); ui.postDelayed(this, 40); } };
 
     @Override protected void onCreate(Bundle b) {
@@ -48,6 +49,7 @@ public class MainActivity extends Activity {
         construire();
         moteur.journal.ecouteur = e -> { if (e.niveau != fr.piika.pupdj.coeur.journal.Journal.Niveau.INFO) ui.post(() -> message("⚠ " + e.domaine + " : " + e.message)); };
         if (premiereFois) restaurer();
+        moteur.pilote.relireDossiers(); // le dossier de musique est relu à chaque ouverture
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
     }
@@ -58,9 +60,9 @@ public class MainActivity extends Activity {
         HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false);
         LinearLayout barre = new LinearLayout(this); barre.setGravity(Gravity.CENTER_VERTICAL);
         pages = new Page[]{ new PageTable(this), new PageEffets(this), new PageSortie(this), new PageLaunchpad(this),
-                new PageIA(this), new PageBibliotheque(this), new PageReglages(this) };
-        String[] noms = { L.t("TABLE"), L.t("EFFETS"), L.t("SORTIE"), L.t("LAUNCHPAD"), L.t("IA"), L.t("MUSIQUE"), L.t("RÉGLAGES") };
-        int[] couleurs = { Neon.CYAN, Neon.ROSE, Neon.VERT, Neon.JAUNE, Neon.VIOLET, Neon.CYAN, Neon.GRIS };
+                new PageIA(this), new PageBibliotheque(this), new PageReglages(this), new PageSetIA(this) };
+        String[] noms = { L.t("TABLE"), L.t("EFFETS"), L.t("SORTIE"), L.t("LAUNCHPAD"), L.t("IA"), L.t("MUSIQUE"), L.t("RÉGLAGES"), L.t("SET IA") };
+        int[] couleurs = { Neon.CYAN, Neon.ROSE, Neon.VERT, Neon.JAUNE, Neon.VIOLET, Neon.CYAN, Neon.GRIS, Neon.ROSE };
         TextView logo = new TextView(this);
         android.text.SpannableString ls = new android.text.SpannableString("PUP DJ");
         ls.setSpan(new android.text.style.ForegroundColorSpan(Neon.ROSE), 0, 3, 0); ls.setSpan(new android.text.style.ForegroundColorSpan(Neon.CYAN), 4, 6, 0);
@@ -74,7 +76,10 @@ public class MainActivity extends Activity {
         hs.addView(barre); racine.addView(hs);
         conteneur = new FrameLayout(this);
         racine.addView(conteneur, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(racine);
+        FrameLayout cadre = new FrameLayout(this); cadre.addView(racine, new FrameLayout.LayoutParams(-1, -1));
+        popup = new PopupAvis(this, cadre); moteur.avis.demandeur = popup::montrer;
+        fond = racine;
+        setContentView(cadre);
         int p = pageActive < 0 ? 0 : pageActive; pageActive = -1; montrer(p);
     }
 
@@ -86,6 +91,9 @@ public class MainActivity extends Activity {
 
     private void majEtat() {
         var t = moteur.table; StringBuilder s = new StringBuilder();
+        Platine men = t.meneuse(); boolean avantFete = fr.piika.pupdj.appli.vues.Fete.active();
+        fr.piika.pupdj.appli.vues.Fete.maj(moteur.pilote.actif && men != null, men == null ? Double.NaN : men.phaseTemps());
+        if (fr.piika.pupdj.appli.vues.Fete.active() != avantFete && fond != null) fond.invalidate();
         double bpm = t.bpmGeneral(); if (bpm > 0) s.append(String.format("%.1f BPM  ", bpm));
         if (t.enregistreur.actif()) s.append("⏺ ").append(String.format("%d:%02d  ", (int) t.enregistreur.secondes() / 60, (int) t.enregistreur.secondes() % 60));
         if (t.limiteur.reductionDb < -0.5) s.append(L.t("limiteur")).append(String.format(" %.1f dB  ", t.limiteur.reductionDb));
@@ -93,6 +101,8 @@ public class MainActivity extends Activity {
         if (moteur.journal.nonLus > 0) s.append("⚠ ").append(moteur.journal.nonLus).append(" ").append(L.t("incident(s) : voir RÉGLAGES")).append("  ");
         String x = s.toString(); if (!x.contentEquals(barreEtat.getText())) barreEtat.setText(x);
     }
+
+    @Override protected void onDestroy() { if (moteur != null && moteur.avis.demandeur != null) moteur.avis.demandeur = null; super.onDestroy(); }
 
     @Override protected void onResume() { super.onResume(); ui.post(tic); stopService(new Intent(this, ServiceLecture.class)); }
     @Override protected void onPause() {

@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Process;
 import fr.piika.pupdj.coeur.analyse.Tempo;
 import fr.piika.pupdj.coeur.analyse.Tonalite;
+import fr.piika.pupdj.coeur.ia.JugeTransition;
 import fr.piika.pupdj.coeur.ia.*;
 import fr.piika.pupdj.coeur.journal.Journal;
 import fr.piika.pupdj.coeur.langue.L;
@@ -39,6 +40,8 @@ public final class Moteur {
     public final SauvegardesIA sauvegardes;
     public final CacheAnalyse cache;
     public PiloteAuto pilote;
+    /** Les avis sur ce que l'IA joue seule (module à part). */
+    public AvisIA avis;
     public volatile float[] dernierEnchainement;   // caractéristiques du dernier enchaînement fini (à noter)
     public final ExecutorService travail = Executors.newSingleThreadExecutor();
     public final ExecutorService ia = Executors.newSingleThreadExecutor();
@@ -56,6 +59,8 @@ public final class Moteur {
         chargerIA(true);
         auto = new ApprentissageAuto(this, c);
         table.enchaineur.ecouteur = this::finEnchainement;
+        avis = new AvisIA(this, c.getFilesDir());
+        table.launchpad.ecouteurJam = (pad, pas) -> { if (pilote != null && pilote.actif) avis.padDeLIA(pad, pas); };
         pilote = new PiloteAuto(this, c);
         demarrer();
     }
@@ -134,10 +139,13 @@ public final class Moteur {
         int d = ps == null || pc == null ? 3 : Tonalite.distanceCamelot(ps.tonaliteCamelot, ps.mineur, pc.tonaliteCamelot, pc.mineur);
         float[] x = MemoireMix.caracteristiques(ps == null ? 0 : ps.bpm, pc == null ? 0 : pc.bpm, d, st);
         if (annule) { memoire.apprendre(x, 0.2); dernierEnchainement = null; }
-        else {
-            dernierEnchainement = x;
-            // Pilote auto : tu as laissé l'enchaînement aller au bout → plutôt bien.
-            if (pilote != null && pilote.actif) memoire.apprendre(x, 0.7);
+        else dernierEnchainement = x;
+        // Pilote auto : l'IA juge elle-même son enchaînement (calage, trou de son, saturation, tonalités…)
+        // puis l'apprend seule, apprend de son erreur, ou te demande ton avis.
+        if (pilote != null && pilote.actif && avis != null) {
+            double ecart = ps == null || pc == null || ps.bpm <= 0 ? 10 : Math.abs(s.bpmJoue() - pc.bpm * c.vitesse()) / Math.max(1, s.bpmJoue()) * 100;
+            JugeTransition.Verdict v = table.enchaineur.juge.verdict(d, ecart, memoire.note(x));
+            avis.enchainementDuPilote(s, c, st, annule, x, v);
         }
         if (pilote != null) pilote.enchainementFini(c, annule);
     }

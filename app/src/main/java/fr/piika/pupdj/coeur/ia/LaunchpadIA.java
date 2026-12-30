@@ -45,6 +45,14 @@ public final class LaunchpadIA {
         return m;
     }
 
+    /** Ton avis sur un pad que l'IA a joué seule : kiffé = elle le refera plus souvent à ce pas ; erreur = elle l'évite. */
+    public synchronized void renforcer(int pad, int pas, boolean kiffe) {
+        if (pad < 0 || pad >= PADS || pas < 0 || pas >= PAS) return;
+        int i = pas * PADS + pad;
+        if (kiffe) frappes[i] = Math.min(Math.max(1, mesuresEcoutees), frappes[i] + Math.max(1, mesuresEcoutees * 0.25f));
+        else frappes[i] = 0; // elle ne le jouera plus à ce pas, sauf si tu l'y tapes toi-même plus tard
+    }
+
     public boolean saitQuelqueChose() { return mesuresEcoutees >= 2; }
 
     public synchronized void oublier() { java.util.Arrays.fill(frappes, 0); mesuresEcoutees = 0; derniereMesure = Long.MIN_VALUE; }

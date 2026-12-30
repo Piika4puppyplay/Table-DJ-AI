@@ -19,6 +19,9 @@ public final class Launchpad {
     /** L'IA joue avec toi. */
     public volatile boolean jamIA;
     public volatile double audaceIA = 1.0;
+    /** Prévenu quand l'IA joue un pad seule (fil audio : ne rien faire de lourd). */
+    public interface EcouteurJam { void joue(int pad, int pas); }
+    public volatile EcouteurJam ecouteurJam;
     public volatile fr.piika.pupdj.coeur.ia.LaunchpadIA ia = new fr.piika.pupdj.coeur.ia.LaunchpadIA();
     private volatile int enAttente;          // pads à lancer au prochain pas (bits)
     private volatile boolean horlogeActive;  // un tempo joue
@@ -62,7 +65,8 @@ public final class Launchpad {
             boolean[] dispo = new boolean[PADS];
             for (int i = 0; i < PADS; i++) dispo[i] = sons[i] != null && !enBoucle[i] && (att & (1 << i)) == 0;
             int m = ia.choisir(pasMesure, audaceIA, dispo, hasard);
-            for (int i = 0; i < PADS; i++) if ((m & (1 << i)) != 0) lancer(i);
+            EcouteurJam ej = ecouteurJam;
+            for (int i = 0; i < PADS; i++) if ((m & (1 << i)) != 0) { lancer(i); if (ej != null) ej.joue(i, pasMesure); }
         }
     }
     public boolean joue(int i) { return joue[i]; }

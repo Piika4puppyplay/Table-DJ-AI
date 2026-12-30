@@ -60,10 +60,22 @@ public final class Table {
         float vg = (float) volumeGeneral;
         for (int i = 0; i < n; i++) { l[i] *= vg; r[i] *= vg; }
         limiteur.traiter(l, r, n);
+        ecouterPourLeJuge(l, r, n);
         float pl = 0, pr = 0;
         for (int i = 0; i < n; i++) { pl = Math.max(pl, Math.abs(l[i])); pr = Math.max(pr, Math.abs(r[i])); }
         niveauG = Math.max(pl, niveauG * 0.85f); niveauD = Math.max(pr, niveauD * 0.85f);
         enregistreur.deposer(l, r, n);
+    }
+
+    /** Donne au juge de l'IA de quoi évaluer l'enchaînement en cours (niveau, calage, saturation). */
+    private void ecouterPourLeJuge(float[] l, float[] r, int n) {
+        if (!enchaineur.actif()) return;
+        double e = 0; for (int i = 0; i < n; i++) e += l[i] * l[i] + r[i] * r[i];
+        double rms = Math.sqrt(e / Math.max(1, 2 * n));
+        if (!enchaineur.demarre()) { enchaineur.juge.avant(rms); return; }
+        Platine s = enchaineur.source(), c = enchaineur.cible();
+        boolean deux = s != null && c != null && s.lecture && c.lecture && s.piste != null && c.piste != null && s.piste.bpm > 0 && c.piste.bpm > 0;
+        enchaineur.juge.pendant(deux ? s.phaseTemps() : Double.NaN, deux ? c.phaseTemps() : Double.NaN, rms, limiteur.reductionDb);
     }
 
     double gainCrossfader(Platine.Cote c, double x) {

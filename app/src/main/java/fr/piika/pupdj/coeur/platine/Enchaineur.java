@@ -29,6 +29,12 @@ public final class Enchaineur {
     public Enchaineur(Table table) { this.table = table; }
 
     public boolean actif() { return actif; }
+    /** Le passage a commencé (les deux morceaux jouent). */
+    public boolean demarre() { return actif && demarre; }
+    public Platine source() { return s; }
+    public Platine cible() { return t; }
+    /** L'oreille critique de l'IA, remise à zéro à chaque enchaînement. */
+    public final fr.piika.pupdj.coeur.ia.JugeTransition juge = new fr.piika.pupdj.coeur.ia.JugeTransition();
     public String etat() { return etat; }
     public double progression() { return actif && demarre ? Math.min(1, ecoule / duree) : 0; }
 
@@ -53,6 +59,7 @@ public final class Enchaineur {
         echoS = s.echo.actif; echoTempsS = s.echo.temps; echoRetourS = s.echo.retour;
         t.lecture = false; t.gainAuto = 0;
         etat = "Attente du temps…";
+        juge.reinitialiser();
         actif = true;
         return null;
     }

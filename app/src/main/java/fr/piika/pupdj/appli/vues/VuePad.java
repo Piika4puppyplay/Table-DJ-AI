@@ -48,6 +48,7 @@ public class VuePad extends View {
         c.save(); c.scale(s, s, getWidth() / 2f, getHeight() / 2f);
         r.set(m, m, getWidth() - m, getHeight() - m);
         if (allume) Neon.halo(c, r, rr, couleur, Neon.dp(x, 3));
+        if (joue && Fete.active()) { Neon.halo(c, r, rr, couleur, Neon.dp(x, 2 + 4 * Fete.battement())); postInvalidateOnAnimation(); }
         if (Theme.avance()) {
             pFond.setColor(allume ? couleur : Neon.melange(Neon.FOND, couleur, charge ? 0.22f : 0.10f));
             c.drawRoundRect(r, rr, rr, pFond);

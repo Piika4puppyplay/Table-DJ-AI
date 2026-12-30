@@ -189,6 +189,40 @@ public class TestsCoeur {
             double attendu = p0 + 101 * 512, quart = 0.25 * ps.tramesParTemps();
             verifier(maxRoll <= p0 + 512 + quart + 2 && Math.abs(pf.position() - attendu) < 2, String.format("roll ¼ : reste dans ¼ de temps puis reprend en place (écart %.1f trames)", pf.position() - attendu));
         }
+        // 7. Juge des enchaînements, carnet d'avis, avis sur les pads (1.5)
+        {
+            JugeTransition j = new JugeTransition();
+            for (int k7 = 0; k7 < 50; k7++) j.avant(0.3);
+            for (int k7 = 0; k7 < 300; k7++) j.pendant(0.25, 0.26, 0.3, 0);
+            JugeTransition.Verdict bon7 = j.verdict(0, 1, 0.8);
+            verifier(bon7.categorie == JugeTransition.Categorie.PARFAITE, "juge : passage calé sans trou = parfait (" + String.format("%.2f", bon7.score) + ", " + bon7.raisons + ")");
+            j.reinitialiser(); for (int k7 = 0; k7 < 50; k7++) j.avant(0.3);
+            for (int k7 = 0; k7 < 300; k7++) j.pendant(0.1, 0.45, k7 > 100 && k7 < 200 ? 0.02 : 0.3, -6);
+            JugeTransition.Verdict rate = j.verdict(4, 9, 0.3);
+            verifier(rate.categorie == JugeTransition.Categorie.ERREUR && rate.raisons.contains("décalé") && rate.raisons.contains("trou"), "juge : décalé + trou de son + saturation = erreur (" + rate.raisons + ")");
+            j.reinitialiser(); for (int k7 = 0; k7 < 50; k7++) j.avant(0.3);
+            for (int k7 = 0; k7 < 300; k7++) j.pendant(0.2, 0.28, 0.3, 0);
+            JugeTransition.Verdict doute = j.verdict(2, 3, 0.5);
+            verifier(doute.categorie == JugeTransition.Categorie.DOUTE, "juge : cas limite = elle demande ton avis (" + String.format("%.2f", doute.score) + ")");
+
+            CarnetAvis ca = new CarnetAvis();
+            CarnetAvis.Entree e1 = new CarnetAvis.Entree(); e1.id = 1; e1.titreA = "A\ttab\nligne"; e1.titreB = "B"; e1.sourceA = "content://x/a"; e1.x = new float[]{1, 0.5f, 0, 1, 0, 0, -0.5f}; e1.raisons = "décalé";
+            CarnetAvis.Entree e2 = new CarnetAvis.Entree(); e2.id = 2; e2.genre = CarnetAvis.Genre.PAD; e2.pad = 3; e2.pas = 7; e2.liste = CarnetAvis.Liste.TU_M_AS_APPRIS; e2.avis = 1;
+            ca.ajouter(e1); ca.ajouter(e2);
+            CarnetAvis cb = new CarnetAvis(); int ab = cb.depuisTexte(ca.versTexte() + "ligne abîmée\n1\t2\n");
+            CarnetAvis.Entree r1 = cb.trouver(1), r2 = cb.trouver(2);
+            verifier(ab == 2 && r1 != null && r1.titreA.equals(e1.titreA) && r1.x.length == 7 && r1.x[6] == -0.5f && r2 != null && r2.pad == 3 && r2.liste == CarnetAvis.Liste.TU_M_AS_APPRIS
+                    && cb.nombre(CarnetAvis.Liste.A_ECOUTER) == 1, "carnet d'avis : relu à l'identique, lignes abîmées sautées (" + ab + ")");
+
+            LaunchpadIA li = new LaunchpadIA();
+            for (long me = 0; me < 8; me++) { li.apprendre(2, 4, me); li.apprendre(5, 8, me); }
+            double avantPad = li.probabilite(5, 8);
+            li.renforcer(5, 8, false);
+            boolean[] dispo7 = new boolean[16]; Arrays.fill(dispo7, true); int jouesPad5 = 0; Random rr7 = new Random(3);
+            for (int k7 = 0; k7 < 500; k7++) if ((li.choisir(8, 1, dispo7, rr7) & (1 << 5)) != 0) jouesPad5++;
+            li.renforcer(2, 4, true);
+            verifier(avantPad > 0.9 && li.probabilite(5, 8) < 0.35 && li.probabilite(2, 4) >= avantPad - 1e-9, String.format("pad : « erreur » le fait reculer (%.2f → %.2f), « kiffé » le garde", avantPad, li.probabilite(5, 8)));
+        }
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);
     }

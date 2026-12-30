@@ -13,4 +13,6 @@ public final class ReglagesPilote {
     public volatile boolean laisserJouer = false;           // ne jamais couper avant la fin d'un morceau
     /** Part minimale d'un morceau jouée avant une sortie en plein milieu (0.3 … 0.9). */
     public volatile double partMinimale = 0.6;
+    /** L'IA lance aussi les pads du launchpad pendant le set (si elle a appris tes habitudes). */
+    public volatile boolean padsIA = true;
 }
