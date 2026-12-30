@@ -36,6 +36,10 @@ public final class Moteur {
     public volatile MemoireMix memoire;
     /** Ce que l'IA a appris de ses gestes (boucles, rouleaux, rappels, entrées sur un moment clé). */
     public final fr.piika.pupdj.coeur.ia.MemoireGestes gestes = new fr.piika.pupdj.coeur.ia.MemoireGestes();
+    /** L'IA compositrice, à part de tes deux IA (son propre modèle de rythmes et sa propre IA mélodie). */
+    public volatile fr.piika.pupdj.coeur.compo.CompositriceIA compositrice;
+    public BibliothequeAssets assets;
+    public final Micro micro = new Micro();
     public volatile Corpus corpus;
     public final ApprentissageAuto auto;
     public final Journal journal = new Journal();
@@ -63,6 +67,7 @@ public final class Moteur {
         auto = new ApprentissageAuto(this, c);
         table.enchaineur.ecouteur = this::finEnchainement;
         avis = new AvisIA(this, c.getFilesDir());
+        assets = new BibliothequeAssets(this, c.getFilesDir());
         table.launchpad.ecouteurJam = (pad, pas) -> { if (pilote != null && pilote.actif) avis.padDeLIA(pad, pas); };
         pilote = new PiloteAuto(this, c);
         lumieres = new Lumieres(this, c);
@@ -123,6 +128,13 @@ public final class Moteur {
         if (fichier("gestes.txt").exists()) {
             try { gestes.depuisTexte(new String(lire(fichier("gestes.txt")), "UTF-8")); }
             catch (IOException e) { journal.attention(L.t("IA gestes"), L.t("Gestes appris illisibles : l'IA garde son pré-apprentissage.") + " " + e.getMessage()); }
+        }
+        try {
+            ReseauMelodie mp = fichier("compositrice_melodie.onnx").exists() ? ReseauMelodie.depuisOnnx(lire(fichier("compositrice_melodie.onnx"))) : preAppris();
+            compositrice = fichier("compositrice.onnx").exists() ? fr.piika.pupdj.coeur.compo.CompositriceIA.depuisOnnx(lire(fichier("compositrice.onnx")), mp) : new fr.piika.pupdj.coeur.compo.CompositriceIA(mp);
+        } catch (Exception e) {
+            journal.panne(L.t("IA compositrice"), L.t("Modèle abîmé ou incompatible : elle repart de son pré-réglage.") + " " + e.getMessage());
+            compositrice = new fr.piika.pupdj.coeur.compo.CompositriceIA(preAppris());
         }
         if (abime && reparer) {
             for (File d : sauvegardes.liste()) {
@@ -224,14 +236,19 @@ public final class Moteur {
         } catch (IOException e) { journal.panne(L.t("IA"), L.t("Enregistrement des modèles impossible :") + " " + e.getMessage()); }
     }
 
-    static byte[] lire(File f) throws IOException { try (InputStream in = new FileInputStream(f)) { return lireTout(in, 64 << 20); } }
+    public synchronized void sauverCompositrice() {
+        try { ecrireSur(fichier("compositrice.onnx"), compositrice.versOnnx()); ecrireSur(fichier("compositrice_melodie.onnx"), compositrice.melodie.versOnnx()); }
+        catch (IOException e) { journal.panne(L.t("IA compositrice"), L.t("Enregistrement impossible :") + " " + e.getMessage()); }
+    }
+
+    public static byte[] lire(File f) throws IOException { try (InputStream in = new FileInputStream(f)) { return lireTout(in, 64 << 20); } }
     public static byte[] lireTout(InputStream in, int max) throws IOException {
         ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[65536]; int n;
         while ((n = in.read(b)) > 0) { o.write(b, 0, n); if (o.size() > max) throw new IOException("Fichier trop gros."); }
         return o.toByteArray();
     }
     /** Écriture sûre : fichier temporaire puis renommage (rien d'abîmé si l'appli est coupée). */
-    static void ecrireSur(File f, byte[] d) throws IOException {
+    public static void ecrireSur(File f, byte[] d) throws IOException {
         File t = new File(f.getPath() + ".tmp");
         try (FileOutputStream o = new FileOutputStream(t)) { o.write(d); o.getFD().sync(); }
         if (!t.renameTo(f)) throw new IOException("renommage impossible");

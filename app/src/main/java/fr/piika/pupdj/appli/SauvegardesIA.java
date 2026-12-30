@@ -10,7 +10,7 @@ import java.util.*;
  * revenir à n'importe laquelle. Un seul métier.
  */
 public final class SauvegardesIA {
-    static final String[] FICHIERS = {"melodie.onnx", "memoire_mix.onnx", "launchpad_ia.onnx", "corpus.txt", "gestes.txt"};
+    static final String[] FICHIERS = {"melodie.onnx", "memoire_mix.onnx", "launchpad_ia.onnx", "corpus.txt", "gestes.txt", "compositrice.onnx", "compositrice_melodie.onnx"};
     static final int GARDER = 15;
     private final File racine, donnees;
 

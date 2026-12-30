@@ -192,7 +192,7 @@ public final class ReseauMelodie {
         return r;
     }
 
-    static void copier(Onnx.Lu lu, String nom, float[] dest) throws IOException {
+    public static void copier(Onnx.Lu lu, String nom, float[] dest) throws IOException {
         float[] v = lu.tenseurs.get(nom);
         if (v == null || v.length != dest.length) throw new IOException("Tenseur « " + nom + " » absent ou de mauvaise taille : modèle incompatible avec cette version.");
         for (float x : v) if (Float.isNaN(x) || Float.isInfinite(x)) throw new IOException("Tenseur « " + nom + " » abîmé (valeurs non finies).");

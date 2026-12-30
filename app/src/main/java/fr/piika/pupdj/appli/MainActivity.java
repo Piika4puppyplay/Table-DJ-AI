@@ -140,6 +140,19 @@ public class MainActivity extends Activity {
     public void creerFichier(String nom, String type, SurUri suite) {
         lancer(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, nom), suite);
     }
+    /** Le micro : demandé seulement quand tu t'en sers (paroles, salle) ; refusé = la fonction reste grisée. */
+    private Runnable apresMicro;
+    public void demanderMicro(Runnable siOk) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { siOk.run(); return; }
+        apresMicro = siOk; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 77);
+    }
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        super.onRequestPermissionsResult(code, p, r);
+        if (code != 77) return;
+        Runnable s = apresMicro; apresMicro = null;
+        if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) { if (s != null) s.run(); }
+        else message(L.t("Micro refusé : cette fonction reste grisée. Tu peux l'autoriser plus tard dans les réglages d'Android."));
+    }
     public void ouvrirDossier(SurUri suite) { lancer(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), suite); }
 
     private void lancer(Intent i, SurUri suite) {

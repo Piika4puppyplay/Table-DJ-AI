@@ -7,10 +7,18 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- micro : paroles enregistrées et écoute de la salle, seulement quand tu l'actives ; rien ne sort du téléphone -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Facultatifs : flash (torche) et USB hôte (boîtier DMX). Sans eux l'appli marche, les boutons sont grisés. -->
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.software.midi" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- trouver le moteur de synthèse vocale du téléphone (voix fournies pour les paroles) -->
+    <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
 
     <application
         android:allowBackup="false"

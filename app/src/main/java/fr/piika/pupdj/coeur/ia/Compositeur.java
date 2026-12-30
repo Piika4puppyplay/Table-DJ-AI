@@ -44,7 +44,7 @@ public final class Compositeur {
      */
     public static Partition composer(ReseauMelodie ia, int[] source, double bpm, int tonique, boolean mineur, Genre genre, int mesures, double audace, long graine) {
         Random h = new Random(graine);
-        if (bpm < 60 || bpm > 200 || Double.isNaN(bpm)) bpm = genre == Genre.TECHNO ? 130 : 126;
+        if (bpm < 60 || bpm > 240 || Double.isNaN(bpm)) bpm = genre == Genre.TECHNO ? 130 : 126;
         if (tonique < 0) { tonique = 9; mineur = true; }                        // la mineur par défaut
         mesures = Math.max(64, Math.min(160, (mesures / 8) * 8));
         Partition p = new Partition();

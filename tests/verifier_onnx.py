@@ -2,7 +2,7 @@
 se chargent et donnent les mêmes résultats que l'appli."""
 import sys, numpy as np, onnx, onnxruntime as ort
 d = sys.argv[1]
-for nom in ("melodie.onnx", "memoire_mix.onnx", "launchpad.onnx"):
+for nom in ("melodie.onnx", "memoire_mix.onnx", "launchpad.onnx", "compositrice.onnx"):
     onnx.checker.check_model(onnx.load(f"{d}/{nom}"), full_check=True)
     print("OK    modèle valide selon onnx.checker :", nom)
 s = ort.InferenceSession(f"{d}/melodie.onnx")
@@ -24,3 +24,10 @@ s3 = ort.InferenceSession(f"{d}/launchpad.onnx")
 x = np.zeros((2, 16), dtype=np.float32); x[0, 4] = 1; x[1, 5] = 1
 o = s3.run(None, {"pas": x})[0]
 print(("OK    " if o[0, 0] > 0.9 and o[1, 0] < 1e-6 else "ÉCHEC ") + f"launchpad : ONNX Runtime donne pad1@pas5={o[0,0]:.2f}, pad1@pas6={o[1,0]:.2f}")
+
+s4 = ort.InferenceSession(f"{d}/compositrice.onnx")
+l4 = open(f"{d}/compositrice_ref.txt").read().split("\n")
+n4 = s4.get_inputs()[0].shape[1]; x4 = np.zeros((1, n4), dtype=np.float32); x4[0, int(l4[0])] = 1
+r4 = np.array([float(v) for v in l4[1].split()], dtype=np.float32); o4 = s4.run(None, {s4.get_inputs()[0].name: x4})[0].reshape(-1)
+e4 = float(np.max(np.abs(o4 - r4)))
+print(("OK    " if e4 < 1e-5 else "ÉCHEC ") + f"compositrice : ONNX Runtime = appli pour le style house (écart max {e4:.2e})")

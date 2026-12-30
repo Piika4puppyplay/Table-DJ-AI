@@ -541,6 +541,103 @@ public class TestsCoeur {
             verifier(Math.abs(h1 - 220) < 220 * 0.04 && Math.abs(h2 - 261.6) < 261.6 * 0.04 && ch12.bpm == 128,
                     String.format("la voix chante la mélodie : 1re note %.1f Hz (la, 220), 2e note %.1f Hz (do, 262)", h1, h2));
         }
+        // 13. 2.1 : IA compositrice à part, styles, assets reconnus, découpe d'un morceau, apprentissage libre seulement, paroles
+        {
+            ReseauMelodie pre13 = ReseauMelodie.depuisOnnx(Files.readAllBytes(Paths.get(System.getProperty("pupdj.racine", System.getProperty("user.dir")), "app/src/main/assets/melodie-preapprise.onnx")));
+            fr.piika.pupdj.coeur.compo.CompositriceIA ci = new fr.piika.pupdj.coeur.compo.CompositriceIA(pre13);
+            // chaque style : tempo dans sa plage, grosse caisse sur ses temps, rendu non vide et sans saturation brute
+            String rapport13 = ""; boolean styles13 = true;
+            for (fr.piika.pupdj.coeur.compo.Style st13 : fr.piika.pupdj.coeur.compo.Style.values()) {
+                Compositeur.Partition pt = fr.piika.pupdj.coeur.compo.Compositrice.composer(ci, st13, null, 0, -1, true, 64, 0.5, 7);
+                int kicksTemps = 0, kicksDrop = 0;
+                for (int m = 0; m < pt.mesures(); m++) if (pt.sections[m] == Compositeur.Section.DROP) for (int i = 0; i < 16; i++) if (pt.kick[m * 16 + i] > 0) { kicksDrop++; if (i % 4 == 0 || st13 == fr.piika.pupdj.coeur.compo.Style.SYNTHWAVE_80) kicksTemps++; }
+                boolean ok = pt.bpm >= st13.bpmMin && pt.bpm <= st13.bpmMax && kicksDrop > 0 && kicksTemps >= kicksDrop * 0.8;
+                if (st13 == fr.piika.pupdj.coeur.compo.Style.HARDCORE || st13 == fr.piika.pupdj.coeur.compo.Style.TECHNO || st13 == fr.piika.pupdj.coeur.compo.Style.SYNTHWAVE_80) {
+                    Piste rd = fr.piika.pupdj.coeur.compo.RenduStyle.rendre(pt, st13, null, "t", null);
+                    double e13 = 0; int clip = 0; for (int i = 0; i < rd.pcm.length; i += 7) { e13 += Math.abs(rd.pcm[i]); if (Math.abs(rd.pcm[i]) >= 32760) clip++; }
+                    ok &= e13 / (rd.pcm.length / 7.0) > 800 && clip == 0 && Math.abs(rd.secondes() - 64 * 4 * 60 / pt.bpm) < 1.5;
+                }
+                if (!ok) { styles13 = false; rapport13 += " [" + st13 + " " + pt.bpm + " BPM]"; }
+            }
+            verifier(styles13, "compositrice : 10 styles pré-réglés, tempo dans le style, grosse caisse sur ses temps, rendu propre" + rapport13);
+
+            // un faux pack d'assets : grosse caisse, charley, caisse claire, basse tenue, boucle techno
+            int fe = 44100;
+            float[] kick13 = new float[(int) (0.4 * fe)]; for (int i = 0; i < kick13.length; i++) { double tt = i / (double) fe; kick13[i] = (float) (Math.sin(2 * Math.PI * (50 * tt + 120 * (1 - Math.exp(-tt * 30)) / 30)) * Math.exp(-tt * 8) * 0.9); }
+            java.util.Random hb13 = new java.util.Random(3);
+            float[] hat13 = new float[(int) (0.1 * fe)]; double hp = 0; for (int i = 0; i < hat13.length; i++) { double n = hb13.nextDouble() * 2 - 1; hp += 0.5 * (n - hp); hat13[i] = (float) ((n - hp) * Math.exp(-i / (double) fe * 50) * 0.7); }
+            float[] caisse13 = new float[(int) (0.25 * fe)]; double b1 = 0, b2 = 0; for (int i = 0; i < caisse13.length; i++) { double n = hb13.nextDouble() * 2 - 1; b1 += 0.3 * (n - b1); b2 += 0.05 * (b1 - b2); double tt = i / (double) fe; caisse13[i] = (float) (((b1 - b2) * 1.5 + 0.3 * Math.sin(2 * Math.PI * 190 * tt)) * Math.exp(-tt * 14)); }
+            float[] basse13 = new float[(int) (1.0 * fe)]; for (int i = 0; i < basse13.length; i++) { double tt = i / (double) fe; basse13[i] = (float) ((Math.sin(2 * Math.PI * 55 * tt) * 0.6 + Math.sin(4 * Math.PI * 55 * tt) * 0.25) * Math.min(1, tt * 50) * Math.exp(-tt * 1.2)); }
+            fr.piika.pupdj.coeur.compo.Asset.Type[] attendu13 = {fr.piika.pupdj.coeur.compo.Asset.Type.KICK, fr.piika.pupdj.coeur.compo.Asset.Type.CHARLEY, fr.piika.pupdj.coeur.compo.Asset.Type.CAISSE, fr.piika.pupdj.coeur.compo.Asset.Type.BASSE};
+            float[][] sons13 = {kick13, hat13, caisse13, basse13}; String classes = ""; int bons13 = 0;
+            for (int k13 = 0; k13 < 4; k13++) { fr.piika.pupdj.coeur.compo.Asset as = new fr.piika.pupdj.coeur.compo.Asset(); as.son = sons13[k13]; fr.piika.pupdj.coeur.compo.ClasseurSons.ranger(as, fe); classes += as.type + " "; if (as.type == attendu13[k13]) bons13++; }
+            // boucle : 4 mesures de techno (le morceau de test), reconnue comme boucle, avec son tempo
+            fr.piika.pupdj.coeur.compo.Asset boucle13 = new fr.piika.pupdj.coeur.compo.Asset(); boucle13.son = Arrays.copyOfRange(principaleP.mono(), 0, (int) (16 * principaleP.tramesParTemps()));
+            fr.piika.pupdj.coeur.compo.ClasseurSons.ranger(boucle13, fe);
+            verifier(bons13 == 4 && boucle13.type == fr.piika.pupdj.coeur.compo.Asset.Type.BOUCLE && Math.abs(boucle13.bpm - 128) < 1.5,
+                    "assets reconnus seuls : " + classes + "· boucle " + boucle13.type + String.format(" à %.1f BPM", boucle13.bpm));
+
+            // découpe d'un morceau (labo techno) en assets : coups + boucles au drop et au break
+            Compositeur.Partition pd13 = Compositeur.composer(pre13, longue, 128, 9, true, Compositeur.Genre.TECHNO, 96, 0.5, 3);
+            Piste md13 = RenduMorceau.rendre(pd13, "morceau", null);
+            List<fr.piika.pupdj.coeur.compo.Asset> dec13 = fr.piika.pupdj.coeur.compo.DecoupeurAssets.decouper(md13, "morceau");
+            int nk = 0, nb13 = 0, nh = 0; for (var x13 : dec13) { if (x13.type == fr.piika.pupdj.coeur.compo.Asset.Type.KICK) nk++; if (x13.type == fr.piika.pupdj.coeur.compo.Asset.Type.BOUCLE) nb13++; if (x13.type == fr.piika.pupdj.coeur.compo.Asset.Type.CHARLEY) nh++; }
+            fr.piika.pupdj.coeur.compo.Asset k1 = null; for (var x13 : dec13) if (x13.type == fr.piika.pupdj.coeur.compo.Asset.Type.KICK) { k1 = x13; break; }
+            var mk = k1 == null ? null : fr.piika.pupdj.coeur.compo.ClasseurSons.mesurer(k1.son, fe);
+            verifier(nk == 2 && nh == 2 && nb13 >= 2 && mk != null && mk.graves > 0.4, "MP3 découpé : " + dec13.size() + " assets (" + nk + " grosses caisses bien graves, " + nh + " charleys, " + nb13 + " boucles)");
+
+            // apprentissage : refusé sur un son pas libre, accepté sur une boucle libre, qui rapproche le style du rythme entendu
+            boucle13.style = fr.piika.pupdj.coeur.compo.Style.HOUSE; boucle13.libre = false;
+            String refus13 = ci.apprendreBoucle(boucle13);
+            float[] avant13 = ci.rythme(fr.piika.pupdj.coeur.compo.Style.HOUSE);
+            boucle13.libre = true; String ok13 = ci.apprendreBoucle(boucle13);
+            float[] apres13 = ci.rythme(fr.piika.pupdj.coeur.compo.Style.HOUSE);
+            float[] lu13 = fr.piika.pupdj.coeur.compo.Rythmes.lire(boucle13.son, fe, 128);
+            double dAv = 0, dAp = 0; for (int i = 0; i < lu13.length; i++) { dAv += Math.abs(avant13[i] - lu13[i]); dAp += Math.abs(apres13[i] - lu13[i]); }
+            verifier(refus13 != null && ok13 == null && dAp < dAv && lu13[0] > 0.9 && ci.experience(fr.piika.pupdj.coeur.compo.Style.HOUSE) == 1,
+                    "apprentissage : son non libre refusé, boucle libre apprise (rythme rapproché, grosse caisse au 1er temps lue)");
+
+            // ONNX de la compositrice : relu à l'identique ; ta mélodie à toi n'est pas touchée
+            byte[] ox = ci.versOnnx(); var ci2 = fr.piika.pupdj.coeur.compo.CompositriceIA.depuisOnnx(ox, pre13);
+            boolean pareil13 = Arrays.equals(ci.rythme(fr.piika.pupdj.coeur.compo.Style.HOUSE), ci2.rythme(fr.piika.pupdj.coeur.compo.Style.HOUSE)) && ci2.experience(fr.piika.pupdj.coeur.compo.Style.HOUSE) == 1;
+            Files.write(sortie.resolve("compositrice.onnx"), ox); StringBuilder rf13 = new StringBuilder(fr.piika.pupdj.coeur.compo.Style.HOUSE.ordinal() + "\n"); for (float v : ci.rythme(fr.piika.pupdj.coeur.compo.Style.HOUSE)) rf13.append(v).append(' '); Files.writeString(sortie.resolve("compositrice_ref.txt"), rf13.toString().trim());
+            boolean refuseAutre = false; try { fr.piika.pupdj.coeur.compo.CompositriceIA.depuisOnnx(new LaunchpadIA().versOnnx(), pre13); } catch (java.io.IOException e13) { refuseAutre = true; }
+            verifier(pareil13 && refuseAutre, "compositrice exportée en ONNX puis relue à l'identique ; un autre modèle est refusé");
+
+            // kit : les assets remplacent les sons de l'IA dans le rendu
+            List<fr.piika.pupdj.coeur.compo.Asset> pack = new ArrayList<>();
+            for (int k13 = 0; k13 < 3; k13++) { var as = new fr.piika.pupdj.coeur.compo.Asset(); as.son = sons13[k13]; as.nom = "s" + k13; fr.piika.pupdj.coeur.compo.ClasseurSons.ranger(as, fe); pack.add(as); }
+            Compositeur.Partition pk = fr.piika.pupdj.coeur.compo.Compositrice.composer(ci, fr.piika.pupdj.coeur.compo.Style.TECHNO, null, 0, -1, true, 64, 0.3, 9);
+            var kit13 = fr.piika.pupdj.coeur.compo.Kit.choisir(pack, fr.piika.pupdj.coeur.compo.Style.TECHNO, pk.bpm, new java.util.Random(1));
+            Piste avecKit = fr.piika.pupdj.coeur.compo.RenduStyle.rendre(pk, fr.piika.pupdj.coeur.compo.Style.TECHNO, kit13, "kit", null);
+            Piste sansKit = fr.piika.pupdj.coeur.compo.RenduStyle.rendre(pk, fr.piika.pupdj.coeur.compo.Style.TECHNO, null, "ia", null);
+            long diff13 = 0; for (int i = 0; i < Math.min(avecKit.pcm.length, sansKit.pcm.length); i += 11) diff13 += Math.abs(avecKit.pcm[i] - sansKit.pcm[i]);
+            verifier(kit13.kick == kick13 && kit13.charley == hat13 && kit13.caisse == caisse13 && diff13 > 1_000_000, "kit d'assets : la grosse caisse, le charley et la caisse claire du pack remplacent ceux de l'IA");
+
+            // paroles : comptage des syllabes, partie chantée seulement dans la pause et le 2e drop, voix mixée
+            int syl = fr.piika.pupdj.coeur.compo.Paroles.syllabes("Ce soir on danse jusqu'au matin");
+            int[] chantee = fr.piika.pupdj.coeur.compo.Paroles.partieChantee(pk);
+            boolean place = true; int drops13 = 0; Compositeur.Section prec13 = null;
+            for (int m = 0; m < pk.mesures(); m++) {
+                Compositeur.Section s13 = pk.sections[m]; if (s13 == Compositeur.Section.DROP && prec13 != Compositeur.Section.DROP) drops13++; prec13 = s13;
+                boolean doit = s13 == Compositeur.Section.PAUSE || (s13 == Compositeur.Section.DROP && drops13 >= 2);
+                for (int i = 0; i < 16; i++) if (!doit && chantee[m * 16 + i] != Melodie.SILENCE) place = false;
+            }
+            short[] voix13 = new short[2 * 6 * (int) (0.31 * fe)];
+            for (int s = 0; s < 6; s++) { int o = (int) (0.09 * fe) + s * (int) (0.31 * fe); double ph13 = 0; for (int i = 0; i < (int) (0.2 * fe) && o + i < voix13.length / 2; i++) { ph13 += 2 * Math.PI * (200 + 10 * s) / fe; double env = Math.min(1, Math.min(i / 441.0, ((int) (0.2 * fe) - i) / 882.0)); short v = (short) ((0.5 * Math.sin(ph13) + 0.25 * Math.sin(2 * ph13) + 0.1 * Math.sin(3 * ph13)) * env * 20000); voix13[2 * (o + i)] = v; voix13[2 * (o + i) + 1] = v; } }
+            Piste chante13 = fr.piika.pupdj.coeur.compo.Paroles.chanter(sansKit, pk, voix13, 0.5);
+            long dv = 0; for (int i = 0; i < sansKit.pcm.length; i += 5) dv += Math.abs(chante13.pcm[i] - sansKit.pcm[i]);
+            verifier(syl == 9 && place && chante13 != null && dv > 100_000, "paroles : " + syl + " syllabes comptées (9), la voix chante seulement dans la pause et le 2e drop, mixée sur le morceau");
+
+            // WAV d'une voix de synthèse (22 050 Hz mono) relu en 44,1 kHz stéréo
+            int n22 = 22050; java.nio.ByteBuffer w = java.nio.ByteBuffer.allocate(44 + n22 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            w.putInt(0x46464952).putInt(36 + n22 * 2).putInt(0x45564157).putInt(0x20746d66).putInt(16).putShort((short) 1).putShort((short) 1).putInt(22050).putInt(44100).putShort((short) 2).putShort((short) 16).putInt(0x61746164).putInt(n22 * 2);
+            for (int i = 0; i < n22; i++) w.putShort((short) (Math.sin(2 * Math.PI * 300 * i / 22050.0) * 10000));
+            short[] wv = fr.piika.pupdj.coeur.voix.Wav.lire(w.array());
+            float[] wm = new float[wv.length / 2]; for (int i = 0; i < wm.length; i++) wm[i] = wv[2 * i] / 32768f;
+            float[] ref44 = new float[44100]; for (int i = 0; i < ref44.length; i++) ref44[i] = (float) (0.3 * Math.sin(2 * Math.PI * 300 * i / 44100.0)); double ref13 = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(ref44, 44100);
+            verifier(Math.abs(wv.length / 2 - 44100) <= 2 && Math.abs(fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(wm, 44100) - ref13) < 2, "voix du téléphone : WAV 22 kHz mono relu en 44,1 kHz stéréo, même hauteur");
+        }
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);
     }
