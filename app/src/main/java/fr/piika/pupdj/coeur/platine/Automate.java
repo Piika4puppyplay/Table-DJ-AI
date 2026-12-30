@@ -14,7 +14,7 @@ public final class Automate {
     public enum Param { VOLUME, GRAVES, FILTRE }
 
     static final class Geste {
-        final Platine p; final Param param; final double debut, duree, de, a; final DoubleConsumer auDebut; final Runnable aLaFin;
+        final Platine p; final Param param; volatile double debut; final double duree, de, a; final DoubleConsumer auDebut; final Runnable aLaFin;
         boolean commence;
         Geste(Platine p, Param pr, double d, double du, double de, double a, DoubleConsumer deb, Runnable fin) { this.p = p; param = pr; debut = d; duree = du; this.de = de; this.a = a; auDebut = deb; aLaFin = fin; }
     }
@@ -24,6 +24,8 @@ public final class Automate {
     public boolean occupe(Platine p) { for (Geste g : gestes) if (g.p == p) return true; return false; }
     public boolean vide() { return gestes.isEmpty(); }
     public void annulerTout() { gestes.clear(); }
+    /** Repousse tous les gestes pas encore finis de d temps (reprise après une pause). */
+    public void decaler(double d) { if (d != 0 && !Double.isNaN(d)) for (Geste g : gestes) g.debut += d; }
 
     /** Rampe d'un réglage. auDebut (reçoit le retard en temps) / aLaFin peuvent être null. */
     public void rampe(Platine p, Param pr, double debut, double duree, double de, double a, DoubleConsumer auDebut, Runnable aLaFin) {

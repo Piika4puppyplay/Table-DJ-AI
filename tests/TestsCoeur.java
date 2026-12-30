@@ -291,6 +291,39 @@ public class TestsCoeur {
             byte[] wav = new byte[pcm8.length * 2]; java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm8);
             Files.write(sortie.resolve("labo.wav"), concat(Enregistreur.entete(wav.length), wav));
         }
+        // 9. Pause du mix de l'IA : tout attend, puis reprend en phase (1.6)
+        {
+            Table tp = new Table(); tp.crossfader = -1;
+            Piste a9 = Synthe.rendre(longue, 128, true, "a9"); a9.bpm = 128; a9.premierTemps = 0; a9.tonaliteCamelot = 8; a9.mineur = true;
+            Piste b9 = Synthe.rendre(longue, 128, true, "b9"); b9.bpm = 128; b9.premierTemps = 0;
+            Piste c9 = Synthe.rendre(longue, 128, true, "c9"); c9.bpm = 128; c9.premierTemps = 0;
+            Piste u9 = Synthe.rendre(longue, 97, true, "u9"); u9.bpm = 97; u9.premierTemps = 0;
+            tp.platines[0].piste = a9; tp.platines[1].piste = b9; tp.platines[2].piste = c9; tp.platines[3].piste = u9;
+            tp.platines[0].lecture = true; tp.reference = tp.platines[0];
+            float[] l9 = new float[Table.BLOC], r9 = new float[Table.BLOC];
+            for (int b = 0; b < 200; b++) tp.calculer(l9, r9, Table.BLOC);
+            double t9 = Math.ceil(tp.horloge / 4) * 4 + 16, attendu9 = t9 - (tp.horloge - tp.platines[0].tempsEcoules()), entree9 = -1;
+            tp.automate.fonduEntree(tp, tp.platines[2], t9, 8, 0, true);
+            tp.enchaineur.lancer(tp.platines[0], tp.platines[1], Enchaineur.Style.SUPERPOSITION);
+            while (tp.enchaineur.progression() < 0.1) tp.calculer(l9, r9, Table.BLOC);
+            double prog = tp.enchaineur.progression(); boolean couchePartie = tp.platines[2].lecture;
+            // pause : comme PiloteAuto.pause()
+            tp.pilotageGele = true; List<Platine> gel = new ArrayList<>(); for (Platine q : tp.platines) if (q.lecture) { gel.add(q); q.lecture = false; }
+            tp.platines[3].lecture = true;                          // tu écoutes autre chose pendant la pause
+            for (int b = 0; b < 44100 * 6 / Table.BLOC; b++) tp.calculer(l9, r9, Table.BLOC);
+            boolean fige = Math.abs(tp.enchaineur.progression() - prog) < 1e-9 && !tp.platines[2].lecture;
+            tp.platines[3].lecture = false;
+            for (Platine q : gel) q.lecture = true; tp.pilotageGele = false;
+            boolean couche = false, phase = true;
+            for (int b = 0; b < 44100 * 40 / Table.BLOC; b++) {
+                tp.calculer(l9, r9, Table.BLOC);
+                Platine m9 = tp.platines[1].lecture ? tp.platines[1] : tp.platines[0];
+                if (tp.platines[2].lecture && entree9 < 0) entree9 = tp.platines[0].lecture ? tp.platines[0].tempsEcoules() : -99;
+                if (tp.platines[2].lecture && tp.platines[2].gainAuto > 0.3) { couche = true; double d9 = Math.abs(tp.platines[2].phaseTemps() - m9.phaseTemps()); if (Math.min(d9, 1 - d9) > 0.05) phase = false; }
+            }
+            verifier(!couchePartie && fige && couche && phase && Math.abs(entree9 - attendu9) < 0.3 && !tp.enchaineur.actif() && tp.platines[1].lecture,
+                    "pause du mix de l'IA : enchaînement et couche programmée figés, puis reprise en phase (entrée au temps " + String.format("%.2f/%.2f ", entree9, attendu9) + couchePartie + fige + couche + phase + tp.enchaineur.actif() + tp.platines[1].lecture + ")");
+        }
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);
     }

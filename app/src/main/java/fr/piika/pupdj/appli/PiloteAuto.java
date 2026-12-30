@@ -69,7 +69,25 @@ public final class PiloteAuto {
     public int morceaux() { return bibliotheque.size(); }
 
     public void demarrer() { jamAvant = m.table.launchpad.jamIA; joues.clear(); enPanne.clear(); derniereLecture = 0; arme = false; chargementVers = -1; actif = true; etat = L.t("Démarrage…"); m.journal.info(L.t("Pilote auto"), L.t("Démarré.")); }
+    /** Mix de l'IA en pause (pour écouter autre chose, un son de l'IA par exemple). */
+    public volatile boolean enPause;
+    private final List<Platine> gelees = new ArrayList<>(); private boolean jamPause;
+    public synchronized void pause() {
+        if (!actif || enPause) return;
+        Table t = m.table; jamPause = t.launchpad.jamIA; t.launchpad.jamIA = false;
+        t.pilotageGele = true; gelees.clear();
+        for (Platine p : t.platines) if (p.lecture) { gelees.add(p); p.lecture = false; }
+        enPause = true; m.journal.info(L.t("Pilote auto"), L.t("Mix de l'IA en pause."));
+    }
+    public synchronized void reprendre() {
+        if (!enPause) return;
+        Table t = m.table;
+        for (Platine p : gelees) if (p.piste != null) p.lecture = true;
+        gelees.clear(); t.pilotageGele = false; t.launchpad.jamIA = jamPause; enPause = false;
+        m.journal.info(L.t("Pilote auto"), L.t("Mix de l'IA repris."));
+    }
     public void arreter() {
+        if (enPause) { gelees.clear(); m.table.pilotageGele = false; enPause = false; m.table.launchpad.jamIA = jamPause; }
         actif = false; arme = false; if (m.table.enchaineur.actif()) m.table.enchaineur.annuler();
         m.table.launchpad.jamIA = jamAvant;
         m.table.automate.annulerTout(); m.table.reference = null; principale = null; etat = "";
@@ -87,6 +105,7 @@ public final class PiloteAuto {
         while (true) {
             try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
             if (!actif) continue;
+            if (enPause) { etat = L.t("En pause : touche ▶ pour reprendre le mix de l'IA."); continue; }
             try { pas(); } catch (Throwable t) { m.journal.panne(L.t("Pilote auto"), L.t("Erreur, pilote arrêté :") + " " + t); actif = false; etat = ""; }
         }
     }

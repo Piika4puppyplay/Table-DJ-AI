@@ -29,6 +29,7 @@ public class BoutonNeon extends View {
     public boolean allume() { return allume; }
     /** null = actif ; sinon le bouton est grisé et la raison s'affiche au toucher. */
     public void grise(String raison) { raisonGrise = raison; invalidate(); }
+    public String raisonGrise() { return raisonGrise; }
 
     @Override protected void onMeasure(int w, int h) {
         pTexte.setTypeface(Theme.corps());

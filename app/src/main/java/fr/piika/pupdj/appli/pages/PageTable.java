@@ -24,6 +24,8 @@ public final class PageTable implements Page {
         // Le gros bouton : l'IA joue tout le dossier seule (même chose que SET IA).
         toutIA = new BoutonNeon(a, "", Neon.ROSE).action(PageSetIA.basculer(a));
         c.addView(toutIA, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 56)));
+        pauseIA = PageSetIA.boutonPause(a);
+        c.addView(pauseIA, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 46)));
         for (int r = 0; r < 2; r++) {
             LinearLayout l = Outils.ligne(a); l.setBaselineAligned(false);
             for (int k = 0; k < 2; k++) { int n = r * 2 + k; blocs[n] = new BlocPlatine(a, n); l.addView(blocs[n].vue, Outils.poids(1)); }
@@ -97,7 +99,7 @@ public final class PageTable implements Page {
         maj();
     }
 
-    private TextView aideBas;
+    private TextView aideBas; private BoutonNeon pauseIA;
 
     /** Le style choisi en bas de page, ou celui que l'IA préfère pour ces deux morceaux. */
     private Enchaineur.Style style() {
@@ -186,6 +188,7 @@ public final class PageTable implements Page {
         rec.allume(t.enregistreur.actif());
         pilote.allume(a.moteur.pilote.actif);
         toutIA.texte(a.moteur.pilote.actif ? "■ " + L.t("ARRÊTER LE SET DE L'IA") : "🤖 ▶ " + L.t("LIRE TOUT AVEC L'IA")); toutIA.allume(a.moteur.pilote.actif);
+        PageSetIA.majPause(a, pauseIA);
         String ep = a.moteur.pilote.actif ? "🤖 " + a.moteur.pilote.etat : "";
         if (!ep.contentEquals(etatPilote.getText())) etatPilote.setText(ep);
         boolean act = t.enchaineur.actif();

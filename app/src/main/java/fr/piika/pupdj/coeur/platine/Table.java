@@ -21,6 +21,9 @@ public final class Table {
     /** Durée des fondus d'entrée et de sortie (en temps), pour les boutons Fondu et pour l'IA. */
     public volatile double fonduEntree = 16, fonduSortie = 16;
     public volatile double volumeGeneral = 0.9;
+    /** Mix de l'IA en pause : ses gestes programmés et son enchaînement attendent, rien ne se décale. */
+    public volatile boolean pilotageGele;
+    private boolean etaitGele; private double horlogeGel;
     public volatile float niveauG, niveauD;
     public final Automate automate = new Automate();
     /** Horloge de la table, en temps, calée sur la platine de référence (les temps tombent sur les entiers). */
@@ -34,7 +37,9 @@ public final class Table {
     /** Remplit l et r (n ≤ BLOC). Appelé par le fil audio uniquement. */
     public void calculer(float[] l, float[] r, int n) {
         java.util.Arrays.fill(l, 0, n, 0f); java.util.Arrays.fill(r, 0, n, 0f);
-        enchaineur.avancer(n);
+        boolean gele = pilotageGele;
+        if (gele && !etaitGele) { horlogeGel = horloge; etaitGele = true; }   // l'horloge de l'IA au moment de la pause
+        if (!gele) enchaineur.avancer(n);
         double x = crossfader;
         for (Platine p : platines) {
             p.calculer(tl, tr, n);
@@ -54,7 +59,11 @@ public final class Table {
             refPrecedente = null;
             if (dernierBpm > 0) horloge += dernierBpm / 60.0 * n / Piste.FE;
         }
-        automate.avancer(horloge);
+        if (!gele) {
+            // à la reprise, les gestes programmés suivent l'horloge des morceaux de l'IA (même phase qu'avant la pause)
+            if (etaitGele) { automate.decaler(horloge - horlogeGel); etaitGele = false; }
+            automate.avancer(horloge);
+        }
         launchpad.horloge(Double.isNaN(tps) ? Double.NaN : tps * 4);
         launchpad.mixer(l, r, n);
         eq10.traiter(l, r, n);
@@ -71,7 +80,7 @@ public final class Table {
 
     /** Donne au juge de l'IA de quoi évaluer l'enchaînement en cours (niveau, calage, saturation). */
     private void ecouterPourLeJuge(float[] l, float[] r, int n) {
-        if (!enchaineur.actif()) return;
+        if (!enchaineur.actif() || pilotageGele) return;
         double e = 0; for (int i = 0; i < n; i++) e += l[i] * l[i] + r[i] * r[i];
         double rms = Math.sqrt(e / Math.max(1, 2 * n));
         if (!enchaineur.demarre()) { enchaineur.juge.avant(rms); return; }
