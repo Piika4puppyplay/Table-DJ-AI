@@ -28,6 +28,8 @@ jobs:
       # Tests du cœur (sans Android) + vérification des modèles ONNX par ONNX Runtime.
       - name: Tests du cœur et de l'export ONNX
         run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          . "$RUNNER_TEMP/venv/bin/activate"
           pip install --quiet onnx onnxruntime numpy
           sh tests/lancer.sh "$RUNNER_TEMP/tests"
           python3 -I tests/textes.py
