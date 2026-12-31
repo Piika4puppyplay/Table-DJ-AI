@@ -88,6 +88,7 @@ public final class Table {
         for (int i = 0; i < n; i++) { l[i] *= vg; r[i] *= vg; }
         limiteur.traiter(l, r, n);
         ecouterPourLeJuge(l, r, n);
+        { double e = 0; for (int i = 0; i < n; i++) e += l[i] * l[i] + r[i] * r[i]; rmsSortie = (float) Math.sqrt(e / Math.max(1, 2 * n)); }
         oreille.ecouter(l, r, n);
         float pl = 0, pr = 0;
         for (int i = 0; i < n; i++) { pl = Math.max(pl, Math.abs(l[i])); pr = Math.max(pr, Math.abs(r[i])); }
@@ -97,13 +98,32 @@ public final class Table {
 
     /** Donne au juge de l'IA de quoi évaluer l'enchaînement en cours (niveau, calage, saturation). */
     private void ecouterPourLeJuge(float[] l, float[] r, int n) {
-        if (!enchaineur.actif() || pilotageGele) return;
+        boolean ecoleOk = entrainement.actif && mainHumaine && !enchaineur.actif();
+        if ((!enchaineur.actif() || pilotageGele) && !ecoleOk) return;
         double e = 0; for (int i = 0; i < n; i++) e += l[i] * l[i] + r[i] * r[i];
         double rms = Math.sqrt(e / Math.max(1, 2 * n));
+        if (ecoleOk) { ecouterTonEnchainement(rms, n); return; }
         if (!enchaineur.demarre()) { enchaineur.juge.avant(rms); return; }
         Platine s = enchaineur.source(), c = enchaineur.cible();
         boolean deux = s != null && c != null && s.lecture && c.lecture && s.piste != null && c.piste != null && s.piste.bpm > 0 && c.piste.bpm > 0;
         enchaineur.juge.pendant(deux ? s.phaseTemps() : Double.NaN, deux ? c.phaseTemps() : Double.NaN, rms, limiteur.reductionDb);
+    }
+
+    /** Mode entraînement : l'IA note tes enchaînements à la main (voir Entrainement). */
+    public final fr.piika.pupdj.coeur.ia.Entrainement entrainement = new fr.piika.pupdj.coeur.ia.Entrainement();
+    /** Vrai quand c'est toi qui mixes (pilote arrêté, ou ton tour en battle) : seuls ces enchaînements sont notés. */
+    public volatile boolean mainHumaine = true;
+    /** Niveau moyen de la sortie (pour le micro de salle). */
+    public volatile float rmsSortie;
+
+    private void ecouterTonEnchainement(double rms, int n) {
+        Platine a = null, b = null; double ga = 0, gb = 0;
+        for (Platine p : platines) {
+            if (p.piste == null || !p.lecture) continue;
+            double g = gainEntendu(p);
+            if (g > ga) { b = a; gb = ga; a = p; ga = g; } else if (g > gb) { b = p; gb = g; }
+        }
+        entrainement.bloc(a, ga, b, gb, rms, limiteur.reductionDb, n / (double) Piste.FE);
     }
 
     /** Gain réellement entendu d'une platine (volume, automatismes, crossfader). */

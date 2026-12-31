@@ -41,6 +41,13 @@ public final class JugeTransition {
         reductionMax = Math.max(reductionMax, -reductionDb);
     }
 
+    /** Le détail mesuré : {écart de calage moyen 0..0,5 (NaN si inconnu), chute de niveau en dB (≤ 0), réduction max du limiteur en dB}. */
+    public synchronized double[] details() {
+        double ph = blocsPhase > 0 ? sommePhase / blocsPhase : Double.NaN;
+        double ch = base > 1e-4 && minLisse < Double.MAX_VALUE ? Math.min(0, 20 * Math.log10(Math.max(1e-6, minLisse) / base)) : 0;
+        return new double[]{ph, ch, reductionMax};
+    }
+
     /**
      * Le verdict. distanceCamelot : 0 = même tonalité … 6 = opposées ; ecartTempo en % ; noteMemoire 0..1.
      */

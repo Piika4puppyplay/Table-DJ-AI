@@ -71,7 +71,7 @@ public final class PiloteCreatif {
             int d = Tonalite.distanceCamelot(pp.tonaliteCamelot, pp.mineur, pc.tonaliteCamelot, pc.mineur);
             double rapport = principale.bpmJoue() / Math.max(1, pc.bpm); if (rapport > 1.5) rapport /= 2; else if (rapport < 0.67) rapport *= 2;
             boolean pertinent = pc.bpm > 0 && d <= 1 && Math.abs(rapport - 1) < 0.07;
-            if (pertinent && h.nextDouble() < 0.12 + 0.35 * r.audace) {
+            if (pertinent && h.nextDouble() < 0.12 + 0.35 * r.audaceEffective()) {
                 double debut = Math.ceil(t.horloge / 16) * 16;               // sur un quart de phrase
                 double pos = r.coupesEnPleinMorceau ? Structure.entreeMilieu(pc, h) : pc.premierTemps;
                 if (pos < 0) pos = pc.premierTemps;
@@ -84,19 +84,19 @@ public final class PiloteCreatif {
                 if (empiler) duree += 32;
                 t.automate.fonduEntree(t, candidate, debut, fe, pos, true);
                 t.automate.fonduSortie(candidate, debut + fe + duree, fs, r.effetsAuto);
-                prochaineCouche = empiler ? debut + fe + 16 + 16 * (1 - r.audace) : debut + fe + duree + 16 + 32 * (1 - r.audace);
+                prochaineCouche = empiler ? debut + fe + 16 + 16 * (1 - r.audaceEffective()) : debut + fe + duree + 16 + 32 * (1 - r.audaceEffective());
                 derniereAction = "superposition de « " + pc.titre + " »";
                 return;
             }
         }
         // 2. Coupure et reprise sur le temps
         if (r.pausesReprises && !enchainement && resteTemps > 48 && t.horloge >= prochaineCoupure
-                && !t.automate.occupe(principale) && h.nextDouble() < 0.02 + 0.08 * r.audace) {
+                && !t.automate.occupe(principale) && h.nextDouble() < 0.02 + 0.08 * r.audaceEffective()) {
             // juste avant une fin de phrase de 16 temps : effet « break » classique
             double finPhrase = Math.ceil((t.horloge + 1) / 16) * 16;
             int duree = h.nextDouble() < 0.5 ? 1 : (h.nextDouble() < 0.7 ? 2 : 4);
             t.automate.coupure(t, principale, finPhrase - duree, duree);
-            prochaineCoupure = finPhrase + 64 + 64 * (1 - r.audace);
+            prochaineCoupure = finPhrase + 64 + 64 * (1 - r.audaceEffective());
             derniereAction = "coupure de " + duree + " temps puis reprise";
             return;
         }
@@ -107,7 +107,7 @@ public final class PiloteCreatif {
             double[] m = moments(pp); double tp = pp.tramesParTemps(), pos = principale.position();
             if (m[fr.piika.pupdj.coeur.analyse.Moments.DROP] > 0 && pos > m[3] + 16 * tp && pos < m[3] + 32 * tp) {
                 rappeles.add(pp);
-                if (h.nextDouble() < (0.2 + 0.4 * r.audace) * mg.envie(MemoireGestes.Geste.RAPPEL)) {
+                if (h.nextDouble() < (0.2 + 0.4 * r.audaceEffective()) * mg.envie(MemoireGestes.Geste.RAPPEL)) {
                     double vers = m[2] > 0 ? m[2] : Math.max(pp.premierTemps, m[3] - 16 * tp);
                     if (principale.rappel(vers)) {
                         GesteJoue g = new GesteJoue(); g.geste = MemoireGestes.Geste.RAPPEL; g.platine = principale; g.piste = pp; g.position = pos; g.vers = vers; g.finHorloge = t.horloge + 8;
@@ -119,11 +119,11 @@ public final class PiloteCreatif {
             }
         }
         // 4. Rouleau de boucles (4 → 2 → 1 → ½ temps) avant une fin de phrase de 32 temps.
-        if (r.rouleaux && resteTemps > 64 && jouent <= 2 && h.nextDouble() < (0.015 + 0.05 * r.audace) * mg.envie(MemoireGestes.Geste.ROULEAU)) {
+        if (r.rouleaux && resteTemps > 64 && jouent <= 2 && h.nextDouble() < (0.015 + 0.05 * r.audaceEffective()) * mg.envie(MemoireGestes.Geste.ROULEAU)) {
             double fin = Math.ceil((t.horloge + 17) / 32) * 32, debut = fin - 16;
             double[] an = t.gestes.rouleau(principale, debut);
             GesteJoue g = new GesteJoue(); g.ancre = an; g.longueur = 4; g.geste = MemoireGestes.Geste.ROULEAU; g.platine = principale; g.piste = pp; g.position = principale.position(); g.finHorloge = fin + 1;
-            aJuger.add(g); prochainGeste = fin + 96 + 64 * (1 - r.audace);
+            aJuger.add(g); prochainGeste = fin + 96 + 64 * (1 - r.audaceEffective());
             derniereAction = "rouleau de boucles avant la fin de phrase";
         }
     }

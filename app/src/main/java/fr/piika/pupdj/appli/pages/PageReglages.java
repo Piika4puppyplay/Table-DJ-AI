@@ -80,6 +80,14 @@ public final class PageReglages implements Page {
         fo.addView(bascule(a, L.t("Onglet VOIX (découpe, chant)"), Session.voix(a), v -> { Session.voix(a, v); a.construire(); }));
         fo.addView(bascule(a, L.t("Moments clés trouvés seuls"), Session.momentsAuto(a), v -> Session.momentsAuto(a, v)));
         c.addView(fo);
+        LinearLayout fo2 = Outils.ligne(a);
+        fo2.addView(bascule(a, "🎓 " + L.t("Entraînement : l'IA note mes enchaînements"), Session.entrainement(a), v -> Session.entrainement(a, v)));
+        fo2.addView(bascule(a, "🎤 " + L.t("Micro de salle : l'énergie suit la foule"), Session.salle(a), v -> {
+            if (!v) { Session.salle(a, false); a.moteur.arreterSalle(); return; }
+            a.demanderMicro(() -> { Session.salle(a, true); if (!a.moteur.demarrerSalle()) a.message(L.t("Micro indisponible.")); });
+        }));
+        HorizontalScrollView hf2 = new HorizontalScrollView(a); hf2.addView(fo2); c.addView(hf2);
+        c.addView(Outils.texte(a, L.t("Micro de salle : l'IA compare le son du micro à celui de la table ; ce qui dépasse, c'est la foule. Salle chaude = l'IA ose plus et monte l'énergie ; salle froide = elle calme le jeu. Seul le niveau est mesuré : rien n'est enregistré ni envoyé. Téléphone collé à l'enceinte = la foule est noyée, ça ne change rien. Pas encore essayé en vraie soirée."), Neon.GRIS, 11));
         c.addView(Outils.texte(a, L.t("Coupe ce dont tu ne te sers pas : le bouton et l'onglet disparaissent, rien d'autre ne change."), Neon.GRIS, 11));
 
         // Contrôleur DJ (MIDI)

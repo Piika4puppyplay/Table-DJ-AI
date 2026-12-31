@@ -96,6 +96,10 @@ public final class Session {
     public static boolean voix(Context c) { return pr(c).getBoolean("voix", true); }
     public static void voix(Context c, boolean v) { pr(c).edit().putBoolean("voix", v).apply(); }
     /** Moments clés trouvés seuls (Début, Break, Montée, Drop) sur les 4 boutons ♥ de chaque platine. */
+    public static boolean entrainement(Context c) { return pr(c).getBoolean("entrainement", false); }
+    public static void entrainement(Context c, boolean v) { pr(c).edit().putBoolean("entrainement", v).apply(); }
+    public static boolean salle(Context c) { return pr(c).getBoolean("micSalle", false); }
+    public static void salle(Context c, boolean v) { pr(c).edit().putBoolean("micSalle", v).apply(); }
     public static boolean momentsAuto(Context c) { return pr(c).getBoolean("momentsAuto", true); }
     public static void momentsAuto(Context c, boolean v) { pr(c).edit().putBoolean("momentsAuto", v).apply(); }
 

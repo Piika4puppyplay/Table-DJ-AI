@@ -39,7 +39,7 @@ final class PanneauParoles {
     double finesse() { int s = Paroles.syllabes(paroles()); return s == 0 ? 0.5 : Math.min(0.9, 0.35 + s / 60.0); }
 
     private void micro() {
-        if (a.moteur.micro.actif()) { voix = a.moteur.micro.arreter(); if (voix.length < 4410) voix = null; maj(); return; }
+        if (a.moteur.micro.enregistre()) { voix = a.moteur.micro.arreter(); if (voix.length < 4410) voix = null; maj(); return; }
         a.demanderMicro(() -> { if (!a.moteur.micro.demarrer(true)) a.message(L.t("Micro indisponible.")); maj(); });
     }
 
@@ -50,7 +50,7 @@ final class PanneauParoles {
     }
 
     void maj() {
-        boolean enr = a.moteur.micro.actif();
+        boolean enr = a.moteur.micro.enregistre();
         micro.texte(enr ? "■ " + L.t("Arrêter l'enregistrement") : "🎙 " + L.t("Enregistrer au micro")); micro.allume(enr);
         short[] v = voix;
         etat.setText(enr ? "🔴 " + L.t("Enregistrement… lis ou chante tes paroles") : v == null ? L.t("Pas de voix : morceau instrumental.") : String.format(L.t("Voix prête : %.1f s."), v.length / 2 / 44100.0));

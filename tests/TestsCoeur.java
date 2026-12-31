@@ -638,6 +638,86 @@ public class TestsCoeur {
             float[] ref44 = new float[44100]; for (int i = 0; i < ref44.length; i++) ref44[i] = (float) (0.3 * Math.sin(2 * Math.PI * 300 * i / 44100.0)); double ref13 = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(ref44, 44100);
             verifier(Math.abs(wv.length / 2 - 44100) <= 2 && Math.abs(fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(wm, 44100) - ref13) < 2, "voix du téléphone : WAV 22 kHz mono relu en 44,1 kHz stéréo, même hauteur");
         }
+        // 14. 2.1 : battle, micro de salle, entraînement, chapitres, mashup
+        {
+            Battle bt = new Battle(); bt.demarrer(10.5);
+            boolean tours = bt.qui(11) == Battle.Joueur.IA && bt.qui(12) == Battle.Joueur.TOI && bt.qui(75.9) == Battle.Joueur.TOI && bt.qui(76) == Battle.Joueur.IA && bt.qui(140) == Battle.Joueur.TOI
+                    && Math.abs(bt.reste(20) - 56) < 1e-9 && bt.nouveauTour(12.1) && !bt.nouveauTour(30) && bt.nouveauTour(77);
+            bt.noter(Battle.Joueur.TOI, 0.9); bt.noter(Battle.Joueur.TOI, 0.7); bt.noter(Battle.Joueur.IA, 0.75);
+            verifier(tours && bt.score().equals("Toi 80 · IA 75"), "battle : 16 mesures chacun, calé sur la mesure, score « " + bt.score() + " »");
+
+            MicroSalle ms = new MicroSalle(); java.util.Random rs = new java.util.Random(5); double c0, c1, c2;
+            for (int i = 0; i < 600; i++) { double so = 0.2 + 0.05 * rs.nextDouble(); ms.mesurer(so * 0.5 * (0.9 + 0.2 * rs.nextDouble()), so, 0.1); } c0 = ms.chaleur;
+            for (int i = 0; i < 200; i++) { double so = 0.2 + 0.05 * rs.nextDouble(); ms.mesurer(so * 0.5 * 2.6 * (0.9 + 0.2 * rs.nextDouble()), so, 0.1); } c1 = ms.chaleur;
+            for (int i = 0; i < 600; i++) { double so = 0.2 + 0.05 * rs.nextDouble(); ms.mesurer(so * 0.5 * 0.5 * (0.9 + 0.2 * rs.nextDouble()), so, 0.1); } c2 = ms.chaleur;
+            ms.mesurer(0.9, 0.0001, 0.1); boolean ignore = ms.chaleur == c2;
+            verifier(Math.abs(c0) < 0.15 && c1 > 0.5 && c2 < -0.3 && ignore, String.format("micro de salle : normale %.2f, la foule crie %.2f, salle calme %.2f (musique coupée : ignoré)", c0, c1, c2));
+
+            Chapitres ch = new Chapitres(); ch.ajouter(0.5, "Intro", null); ch.ajouter(125.3, "B", "128 BPM"); ch.ajouter(125.4, "B2", ""); ch.ajouter(3725, "C", null);
+            String tx = ch.enTexte(), cue = ch.enCue("mix.wav", "Mon set");
+            verifier(tx.equals("00:00 Intro\n02:05 B2\n1:02:05 C\n") && cue.contains("TRACK 02 AUDIO\n    TITLE \"B2\"\n    INDEX 01 02:05:30") && cue.contains("FILE \"mix.wav\" WAVE") && ch.taille() == 3,
+                    "set enregistré : chapitres « 00:00 Titre » + fichier .cue (repères à 1/75 s)");
+
+            // entraînement : un passage propre, puis un passage décalé d'un demi-temps
+            int[] notes14 = new int[2]; String conseils14 = "";
+            for (int essai = 0; essai < 2; essai++) {
+                Table tx14 = new Table(); tx14.crossfader = -1; tx14.entrainement.actif = true; tx14.mainHumaine = true;
+                Piste pa = Synthe.rendre(longue, 128, true, "A"); pa.bpm = 128; pa.premierTemps = 0; pa.tonaliteCamelot = 8; pa.mineur = true;
+                Piste pb = Synthe.rendre(Melodie.transposer(longue, 7), 128, true, "B"); pb.bpm = 128; pb.premierTemps = 0; pb.tonaliteCamelot = 9; pb.mineur = true;
+                tx14.platines[0].piste = pa; tx14.platines[1].piste = pb; tx14.platines[0].lecture = true;
+                float[] l14 = new float[Table.BLOC], r14 = new float[Table.BLOC]; int fe14 = 44100;
+                for (int bb = 0; bb < fe14 * 30 / Table.BLOC; bb++) {
+                    double s = bb * Table.BLOC / (double) fe14;
+                    if (s >= 7.5 && !tx14.platines[1].lecture) { double pos = tx14.platines[0].position() + (essai == 1 ? 0.5 * pb.tramesParTemps() : 0); tx14.platines[1].sauter(pos); tx14.platines[1].lecture = true; }
+                    if (s >= 7.5 && s < 15.5) tx14.crossfader = -1 + 2 * (s - 7.5) / 8;
+                    if (s >= 17.5) tx14.platines[0].lecture = false;
+                    tx14.calculer(l14, r14, Table.BLOC);
+                }
+                Entrainement.Bilan bi = tx14.entrainement.dernier;
+                notes14[essai] = bi == null ? -1 : bi.note; if (essai == 1 && bi != null) conseils14 = String.join(" | ", bi.conseils);
+            }
+            verifier(notes14[0] >= 75 && notes14[1] >= 0 && notes14[1] < notes14[0] - 15 && conseils14.contains("temps ne tombaient pas"),
+                    "entraînement : passage propre " + notes14[0] + "/100, décalé d'un demi-temps " + notes14[1] + "/100 avec le bon conseil");
+
+            // mashup : séparation centre/reste, étirement sans changer la hauteur, transposition, assemblage
+            int fe = 44100; java.util.Random rm = new java.util.Random(8);
+            int na = fe * 12; short[] pcmA = new short[2 * na]; float[] voixPure = new float[na];
+            double tA = fe * 60 / 120.0;
+            for (int i = 0; i < na; i++) {
+                double beat = i / tA, fb = beat - Math.floor(beat);
+                double v = (Math.floor(beat) % 2 == 0 && fb < 0.9) ? 0.3 * (Math.sin(2 * Math.PI * 220 * i / fe) + 0.5 * Math.sin(4 * Math.PI * 220 * i / fe) + 0.25 * Math.sin(6 * Math.PI * 220 * i / fe)) * Math.min(1, Math.min(fb * 40, (0.9 - fb) * 40)) : 0;
+                double env = Math.exp(-fb * 30) * 0.5;
+                voixPure[i] = (float) v;
+                pcmA[2 * i] = (short) ((v + (rm.nextDouble() * 2 - 1) * env) * 16000); pcmA[2 * i + 1] = (short) ((v + (rm.nextDouble() * 2 - 1) * env) * 16000);
+            }
+            Piste A = new Piste(pcmA, "Voix", "a"); A.bpm = 120; A.premierTemps = 0; A.tonaliteCamelot = 8; A.mineur = true;
+            short[] vA = Mashup.separer(A, true, null, null, 0, 0);
+            // dans les temps chantés : la voix est gardée ; dans les temps sans voix : la batterie (large) est retirée
+            double eChant = 0, eTrouIn = 0, eTrouOut = 0, eChantIn = 0;
+            for (int i = 0; i < na; i++) { double beat = i / tA, fb = beat - Math.floor(beat); if (beat < 1 || beat > 22) continue; boolean chant = Math.floor(beat) % 2 == 0 && fb > 0.1 && fb < 0.8; boolean trou = Math.floor(beat) % 2 == 1;
+                double mid14 = (pcmA[2 * i] + pcmA[2 * i + 1]) / 2.0; if (chant) { eChant += vA[i] * (double) vA[i]; eChantIn += mid14 * mid14; } if (trou) { eTrouOut += vA[i] * (double) vA[i]; eTrouIn += mid14 * mid14; } }
+            double garde = 10 * Math.log10(eChant / eChantIn), rejet = 10 * Math.log10(eTrouOut / eTrouIn);
+            // étirement : 120 → 128 BPM (plus court), transposé de −5 demi-tons ; la hauteur et le tempo suivent
+            float[] et = Mashup.etirer(Arrays.copyOf(vA, na), 120 / 128.0, -5);
+            float[] et0 = Arrays.copyOfRange(et, (int) (fe * 128 / 60.0 * 0) + 2000, et.length - 2000);
+            double h14 = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(et0, fe);
+            float[] ref14 = new float[fe]; for (int i = 0; i < fe; i++) ref14[i] = (float) Math.sin(2 * Math.PI * 220 * Math.pow(2, -5 / 12.0) * i / fe);
+            double href = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(ref14, fe);
+            Tempo.Resultat te14 = Tempo.analyser(et, fe);
+            boolean etireOk = Math.abs(et.length - na * 120 / 128.0) < 10 && Math.abs(h14 - href) < 4 && (Math.abs(te14.bpm - 128) < 2 || Math.abs(te14.bpm - 64) < 1 || Math.abs(te14.bpm - 256) < 4);
+            // instru : grosse caisse au centre (gardée) + nappe large ; mashup complet
+            int nb14 = fe * 10; short[] pcmB = new short[2 * nb14]; double tB = fe * 60 / 128.0;
+            for (int i = 0; i < nb14; i++) { double fb = i / tB - Math.floor(i / tB); double k14 = Math.sin(2 * Math.PI * 55 * fb * tB / fe) * Math.exp(-fb * 8) * 0.5;
+                pcmB[2 * i] = (short) ((k14 + (rm.nextDouble() * 2 - 1) * 0.05) * 16000); pcmB[2 * i + 1] = (short) ((k14 + (rm.nextDouble() * 2 - 1) * 0.05) * 16000); }
+            Piste B = new Piste(pcmB, "Instru", "b"); B.bpm = 128; B.premierTemps = 0; B.tonaliteCamelot = 9; B.mineur = true;
+            short[] instB = new short[pcmB.length]; Mashup.separer(B, false, instB, null, 0, 0);
+            double eK0 = 0, eK1 = 0; for (int i = 0; i < nb14; i += 3) { eK0 += pcmB[2 * i] * (double) pcmB[2 * i]; eK1 += instB[2 * i] * (double) instB[2 * i]; }
+            Mashup.Resultat mr = Mashup.creer(A, B, null);
+            float[] mo14 = mr.piste.mono(); double hm14 = fr.piika.pupdj.coeur.voix.Psola.hauteurMediane(Arrays.copyOfRange(mo14, fe, fe * 9), fe);
+            verifier(garde > -3 && rejet < garde - 12 && eK1 / eK0 > 0.85, String.format("mashup : voix au centre gardée (%.1f dB), batterie large retirée (%.1f dB), grosse caisse de l'instru gardée (%.0f %%)", garde, rejet, 100 * eK1 / eK0));
+            verifier(etireOk, String.format("mashup : voix étirée 120 → 128 BPM sans changer de hauteur puis transposée −5 (%.1f Hz pour %.1f attendus, tempo lu %.1f)", h14, href, te14.bpm));
+            verifier(mr.demiTons == -5 && mr.piste.trames == nb14 && mr.piste.bpm == 128 && Math.abs(hm14 - href) < 5, "mashup : voix de 8A posée sur l'instru en 9A (" + mr.remarque + ")");
+        }
         System.out.println(echecs == 0 ? "TOUS LES TESTS PASSENT" : echecs + " ÉCHEC(S)");
         System.exit(echecs == 0 ? 0 : 1);
     }

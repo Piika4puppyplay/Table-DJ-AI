@@ -37,7 +37,7 @@ public final class AvisIA {
         intervallePads = m.ctx().getSharedPreferences("pilote", android.content.Context.MODE_PRIVATE).getInt("avisPads", 45);
         try {
             if (fichier.exists()) {
-                byte[] b = java.nio.file.Files.readAllBytes(fichier.toPath());
+                byte[] b = Moteur.lire(fichier);   // (Files.readAllBytes n'existe pas avant Android 8)
                 int abimees = carnet.depuisTexte(new String(b, "UTF-8"));
                 if (abimees > 0) m.journal.attention(L.t("Avis"), abimees + " " + L.t("ligne(s) abîmée(s) dans le carnet d'avis : ignorées."));
             }

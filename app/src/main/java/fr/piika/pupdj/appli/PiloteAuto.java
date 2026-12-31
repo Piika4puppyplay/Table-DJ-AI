@@ -105,11 +105,12 @@ public final class PiloteAuto {
         m.journal.info(L.t("Pilote auto"), L.t("Mix de l'IA repris."));
     }
     public void arreter() {
+        if (m.battle.actif) m.arreterBattle();
         if (enPause) { gelees.clear(); m.table.pilotageGele = false; enPause = false; m.table.launchpad.jamIA = jamPause; }
         actif = false; arme = false; if (m.table.enchaineur.actif()) m.table.enchaineur.annuler();
         m.table.launchpad.jamIA = jamAvant;
         m.table.automate.annulerTout(); m.table.gestes.annulerTout(); m.table.reference = null; principale = null; etat = "";
-        for (Platine p : m.table.platines) { if (p.gainAuto < 1 && p.lecture) p.gainAuto = 1; } m.journal.info(L.t("Pilote auto"), L.t("Arrêté : tu reprends la main.")); }
+        for (Platine p : m.table.platines) { if (p.gainAuto < 1 && p.lecture) p.gainAuto = 1; } m.table.mainHumaine = true; reglages.bonusAudace = 0; m.journal.info(L.t("Pilote auto"), L.t("Arrêté : tu reprends la main.")); }
 
     void enchainementFini(Platine cible, boolean annule) {
         arme = false;
@@ -123,8 +124,8 @@ public final class PiloteAuto {
     private void boucle() {
         while (true) {
             try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
-            if (!actif) continue;
-            if (enPause) { etat = L.t("En pause : touche ▶ pour reprendre le mix de l'IA."); continue; }
+            if (!actif) { m.table.mainHumaine = true; reglages.bonusAudace = m.salleActive ? m.salle.bonusAudace() : 0; continue; }
+            if (enPause) { m.table.mainHumaine = true; etat = L.t("En pause : touche ▶ pour reprendre le mix de l'IA."); continue; }
             try { pas(); } catch (Throwable t) { m.journal.panne(L.t("Pilote auto"), L.t("Erreur, pilote arrêté :") + " " + t); actif = false; etat = ""; }
         }
     }
@@ -146,6 +147,29 @@ public final class PiloteAuto {
         Platine joue = principale != null && principale.lecture && principale.piste != null ? principale : null;
         if (joue == null) for (Platine p : t.platines) if (p.lecture && p.piste != null && !t.automate.occupe(p)) { joue = p; break; }
         if (joue != null && joue != principale) { principale = joue; t.reference = joue; }
+        // Micro de salle : la foule chaude rend l'IA plus audacieuse et avance la courbe d'énergie ; une salle froide la calme.
+        double bonus = 0;
+        if (m.salleActive) {
+            bonus += m.salle.bonusAudace();
+            if (reglages.courbeActive) decalageMinutes = Math.max(-15, Math.min(15, decalageMinutes + m.salle.chaleur * 0.02));
+        }
+        // Battle : pendant ton tour, l'IA ne touche à rien (sauf le filet : la musique n'est jamais coupée).
+        // À son tour, elle répond tout de suite par un nouveau morceau, un peu plus audacieuse.
+        var bt = m.battle;
+        if (bt.actif) {
+            double h = t.horloge; boolean nouveau = bt.nouveauTour(h);
+            boolean toi = bt.qui(h) == fr.piika.pupdj.coeur.ia.Battle.Joueur.TOI;
+            t.mainHumaine = toi;
+            if (nouveau) m.journal.info(L.t("Battle"), (toi ? L.t("À toi !") : L.t("À l'IA !")) + " · " + bt.score());
+            if (toi) {
+                reglages.bonusAudace = bonus; filet(t, joue);
+                etat = String.format(Locale.FRANCE, "⚔ " + L.t("Battle : à toi ! encore %d mesures"), (int) Math.ceil(bt.reste(h) / 4)) + " · " + bt.score() + salleDite();
+                return;
+            }
+            bonus += 0.15;
+            if (nouveau && !t.enchaineur.actif() && !arme) presse = true;
+        } else t.mainHumaine = false;
+        reglages.bonusAudace = bonus;
         // Côté créatif (superpositions, coupures), à chaque mesure
         if (joue != null) {
             Platine couche = coucheCandidate(joue);
@@ -199,7 +223,7 @@ public final class PiloteAuto {
                     ? Enchaineur.Style.values()[reglages.styleImpose] : m.memoire.meilleurStyle(joue.bpmJoue(), ps.bpm, d);
             double sortie = PiloteChoix.pointSortie(pj.trames, pj.premierTemps, pj.tramesParTemps(), joue.position(), st);
             // Sortie en plein morceau (si permis), sur une fin de phrase, après la part minimale réglée
-            if (!reglages.laisserJouer && reglages.coupesEnPleinMorceau && hasard.nextDouble() < reglages.audace * 0.6) {
+            if (!reglages.laisserJouer && reglages.coupesEnPleinMorceau && hasard.nextDouble() < reglages.audaceEffective() * 0.6) {
                 double milieu = fr.piika.pupdj.coeur.analyse.Structure.sortieMilieu(pj, reglages.partMinimale, joue.position(), hasard);
                 if (milieu > 0 && (sortie < 0 || milieu < sortie)) sortie = milieu;
             }
@@ -214,7 +238,7 @@ public final class PiloteAuto {
             joue.pointSortie = sortie >= 0 ? sortie : joue.position();
             suiv.pointEntree = ps.premierTemps;
             // Entrée : en plein morceau (ancien comportement) ou, si permis, sur un moment clé choisi par l'IA.
-            if (!reglages.entreesMoments && reglages.coupesEnPleinMorceau && hasard.nextDouble() < reglages.audace * 0.5) {
+            if (!reglages.entreesMoments && reglages.coupesEnPleinMorceau && hasard.nextDouble() < reglages.audaceEffective() * 0.5) {
                 double e = fr.piika.pupdj.coeur.analyse.Structure.entreeMilieu(ps, hasard); if (e > 0) suiv.pointEntree = e;
             }
             // A/B et ABCD : la sortante est du côté où se trouve le crossfader, l'entrante de l'autre côté,
@@ -256,6 +280,8 @@ public final class PiloteAuto {
         }
     }
 
+    private String salleDite() { return m.salleActive ? " · 🎤 " + L.t(m.salle.dire()) : ""; }
+
     /** Comment l'IA est entrée dans le morceau suivant (appris de ses réussites et de tes avis). */
     public volatile MemoireGestes.Geste derniereEntree;
     private String entreeDite() {
@@ -296,6 +322,11 @@ public final class PiloteAuto {
     }
 
     private String phaseSet() {
+        String plus = salleDite() + (m.battle.actif ? " · ⚔ " + L.t("tour de l'IA") + " · " + m.battle.score() : "");
+        return phaseCourbe() + plus;
+    }
+
+    private String phaseCourbe() {
         if (!reglages.courbeActive) return "";
         var ph = reglages.courbe.phase(minutesDuSet());
         String n = ph == fr.piika.pupdj.coeur.ia.CourbeEnergie.Phase.ECHAUFFEMENT ? L.t("échauffement") : ph == fr.piika.pupdj.coeur.ia.CourbeEnergie.Phase.MONTEE ? L.t("montée") : ph == fr.piika.pupdj.coeur.ia.CourbeEnergie.Phase.PIC ? L.t("pic") : L.t("fin du set");
@@ -307,7 +338,7 @@ public final class PiloteAuto {
         double note = m.memoire.note(fr.piika.pupdj.coeur.ia.MemoireMix.caracteristiques(pj.bpm, ps.bpm, d, st)) * 10;
         String s = String.format(Locale.FRANCE, L.t("« %s » : %.0f BPM pour %.0f, %s, note de ma mémoire %.1f/10, style %s"), ps.titre, ps.bpm, pj.bpm, harmo, note, st.name().toLowerCase(Locale.ROOT));
         if (surDrop) s += L.t(", et j'entre juste avant son drop pour qu'il tombe à la fin du passage");
-        if (reglages.courbeActive) s += phaseSet();
+        s += phaseCourbe();
         return s + ".";
     }
 

@@ -175,9 +175,29 @@ public final class PageTable implements Page {
 
     private void basculerEnregistrement() {
         Enregistreur e = a.moteur.table.enregistreur;
-        if (e.actif()) { java.io.File f = e.arreter(); a.message(L.t("Enregistré :") + " " + (f == null ? "?" : f.getName()) + " — " + L.t("voir l'onglet MUSIQUE")); return; }
+        var ch = a.moteur.chapitres;
+        if (e.actif()) {
+            java.io.File f = e.arreter(); String plus = "";
+            // les chapitres à côté du WAV : .cue (lecteurs, logiciels) et .txt (« 00:00 Titre », à coller sous une vidéo)
+            if (f != null && ch.taille() > 0) {
+                String base = f.getName().replaceAll("\\.wav$", "");
+                try {
+                    try (java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(f.getParentFile(), base + ".cue"))) { o.write(ch.enCue(f.getName(), base).getBytes("UTF-8")); }
+                    try (java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(f.getParentFile(), base + "-chapitres.txt"))) { o.write(ch.enTexte().getBytes("UTF-8")); }
+                    plus = " · " + ch.taille() + " " + L.t("chapitres (.cue et .txt)");
+                } catch (java.io.IOException ex) { plus = " · " + L.t("chapitres non écrits :") + " " + ex.getMessage(); }
+            }
+            a.message(L.t("Enregistré :") + " " + (f == null ? "?" : f.getName()) + plus + " — " + L.t("voir l'onglet MUSIQUE")); return;
+        }
         String nom = "mix-" + new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.FRANCE).format(new java.util.Date()) + ".wav";
-        try { e.demarrer(new java.io.File(a.dossierEnregistrements(), nom)); } catch (java.io.IOException ex) { a.message(L.t("Enregistrement impossible :") + " " + ex.getMessage()); }
+        try {
+            e.demarrer(new java.io.File(a.dossierEnregistrements(), nom));
+            ch.vider();
+            // 1er chapitre : le morceau qu'on entend le plus au moment d'appuyer
+            Table t = a.moteur.table; Platine best = null; double g = 0.05;
+            for (Platine p : t.platines) if (p.piste != null && t.gainEntendu(p) > g) { g = t.gainEntendu(p); best = p; }
+            if (best != null) ch.ajouter(0, best.piste.titre, best.bpmJoue() > 0 ? String.format(java.util.Locale.FRANCE, "%.0f BPM", best.bpmJoue()) : "");
+        } catch (java.io.IOException ex) { a.message(L.t("Enregistrement impossible :") + " " + ex.getMessage()); }
     }
 
     @Override public View vue() { return vue; }

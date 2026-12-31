@@ -6,6 +6,9 @@ public final class ReglagesPilote {
     public volatile int couchesMax = 3;
     /** 0 = sage, 1 = très créatif (fréquence des superpositions, coupures, sorties en plein morceau). */
     public volatile double audace = 0.5;
+    /** Ajout temporaire à l'audace (micro de salle, battle) : jamais enregistré. */
+    public volatile double bonusAudace;
+    public double audaceEffective() { return Math.max(0, Math.min(1, audace + bonusAudace)); }
     public volatile boolean superpositions = true;
     public volatile boolean coupesEnPleinMorceau = true;   // entrer / sortir au milieu des morceaux
     public volatile boolean pausesReprises = true;          // coupures sur le temps puis reprise

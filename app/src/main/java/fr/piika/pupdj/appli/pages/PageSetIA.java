@@ -22,6 +22,7 @@ public final class PageSetIA implements Page {
     private final BoutonNeon pause; private final LinearLayout lecteur; private TextView etatLecteur;
     private volatile CarnetAvis.Entree enEcoute;
     private TextView reponse, titreListe, derniers; private int tailleListe = -1;
+    private final BoutonNeon battle, mesuresBattle; private final TextView etatEcole; private final LinearLayout ecole; private static final int[] MESURES_BATTLE = {8, 16, 32}; private int choixBattle = 1;
     private CarnetAvis.Liste choisie = CarnetAvis.Liste.A_ECOUTER; private int signature = -1;
     private static final CarnetAvis.Liste[] LISTES = CarnetAvis.Liste.values();
 
@@ -31,6 +32,18 @@ public final class PageSetIA implements Page {
         lancer = new BoutonNeon(a, "", Neon.ROSE).action(PageSetIA.basculer(a));
         c.addView(lancer, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 64)));
         pause = boutonPause(a); c.addView(pause, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 50)));
+        // Battle : toi contre l'IA, chacun son tour
+        LinearLayout lbt = Outils.ligne(a);
+        battle = new BoutonNeon(a, "", Neon.JAUNE).action(() -> { if (a.moteur.battle.actif) a.moteur.arreterBattle(); else a.moteur.demarrerBattle(MESURES_BATTLE[choixBattle]); });
+        mesuresBattle = new BoutonNeon(a, "", Neon.JAUNE).action(() -> { choixBattle = (choixBattle + 1) % MESURES_BATTLE.length; if (a.moteur.battle.actif) a.moteur.battle.mesuresParTour = MESURES_BATTLE[choixBattle]; });
+        lbt.addView(battle, Outils.poids(1)); lbt.addView(mesuresBattle);
+        c.addView(lbt, new LinearLayout.LayoutParams(-1, Neon.dpi(a, 50)));
+        // Entraînement : tes enchaînements notés
+        ecole = Outils.panneau(a, Neon.VERT);
+        ecole.addView(Outils.titre(a, "🎓 " + L.t("ENTRAÎNEMENT"), Neon.VERT));
+        etatEcole = Outils.texte(a, "", Neon.TEXTE, 12); ecole.addView(etatEcole);
+        ecole.addView(new BoutonNeon(a, L.t("Vider les notes"), Neon.GRIS).action(() -> a.moteur.table.entrainement.vider()));
+        c.addView(ecole);
         etat = Outils.texte(a, "", Neon.GRIS, 12); c.addView(etat);
         // Parler à l'IA DJ (commandes en mots, sans LLM, hors ligne)
         LinearLayout cmd = Outils.ligne(a);
@@ -114,6 +127,18 @@ public final class PageSetIA implements Page {
             if (el != null && !el.contentEquals(etatLecteur.getText())) etatLecteur.setText(el);
         }
         lancer.texte(p.actif ? "■ " + L.t("ARRÊTER LE SET DE L'IA") : "🤖 ▶ " + L.t("LIRE TOUT AVEC L'IA")); lancer.allume(p.actif);
+        var bt = a.moteur.battle;
+        battle.texte(bt.actif ? "■ " + L.t("FIN DE LA BATTLE") + " · " + bt.score() : "⚔ " + L.t("BATTLE CONTRE L'IA")); battle.allume(bt.actif);
+        mesuresBattle.texte(MESURES_BATTLE[choixBattle] + " " + L.t("mesures"));
+        var en = a.moteur.table.entrainement;
+        boolean voirEcole = Session.entrainement(a) || bt.actif || en.dernier != null;
+        ecole.setVisibility(voirEcole ? View.VISIBLE : View.GONE);
+        if (voirEcole) {
+            var d = en.dernier; int moy = en.moyenne(), pr = en.progres();
+            String ee = d == null ? L.t("Enchaîne à la main (pilote arrêté, ou ton tour en battle) : l'IA écoute et te note sur 100, avec des conseils.")
+                    : L.t("Dernier :") + " " + d.enTexte() + "\n" + String.format(Locale.FRANCE, L.t("Moyenne %d/100 sur %d enchaînements"), moy, en.historique().size()) + (pr != 0 ? String.format(Locale.FRANCE, " · " + L.t("progrès %+d"), pr) : "");
+            if (!ee.contentEquals(etatEcole.getText())) etatEcole.setText(ee);
+        }
         String e = String.format(L.t("%d morceaux dans tes dossiers"), p.morceaux()) + (p.actif && !p.etat.isEmpty() ? " · " + p.etat : "");
         if (!e.contentEquals(etat.getText())) etat.setText(e);
         for (int i = 0; i < 3; i++) {

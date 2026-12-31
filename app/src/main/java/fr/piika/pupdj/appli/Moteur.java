@@ -7,6 +7,7 @@ import android.os.Process;
 import fr.piika.pupdj.coeur.analyse.Tempo;
 import fr.piika.pupdj.coeur.analyse.Tonalite;
 import fr.piika.pupdj.coeur.ia.JugeTransition;
+import java.util.Locale;
 import fr.piika.pupdj.coeur.ia.*;
 import fr.piika.pupdj.coeur.journal.Journal;
 import fr.piika.pupdj.coeur.langue.L;
@@ -75,6 +76,51 @@ public final class Moteur {
         agent = new AgentCommandes(this);
         Thread v = new Thread(this::veilleSet, "liste-du-set"); v.setDaemon(true); v.start();
         demarrer();
+        if (Session.salle(c) && c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) demarrerSalle();
+    }
+
+    /** Mode battle (toi contre l'IA, chacun son tour). */
+    public final fr.piika.pupdj.coeur.ia.Battle battle = new fr.piika.pupdj.coeur.ia.Battle();
+    /** Micro de salle : l'énergie suit la foule (seulement des niveaux, rien n'est gardé). */
+    public final fr.piika.pupdj.coeur.ia.MicroSalle salle = new fr.piika.pupdj.coeur.ia.MicroSalle();
+    public volatile boolean salleActive;
+    /** Les chapitres du set enregistré (un par morceau entendu). */
+    public final fr.piika.pupdj.coeur.ia.Chapitres chapitres = new fr.piika.pupdj.coeur.ia.Chapitres();
+    private fr.piika.pupdj.coeur.ia.Entrainement.Bilan bilanVu;
+
+    public synchronized boolean demarrerSalle() {
+        if (salleActive) return true;
+        micro.salle = true;
+        if (!micro.demarrer(false)) { micro.salle = false; journal.attention(L.t("Micro de salle"), L.t("Micro indisponible.")); return false; }
+        salle.reinitialiser(); salleActive = true;
+        Thread t = new Thread(() -> {
+            while (salleActive) {
+                try { Thread.sleep(100); } catch (InterruptedException e) { return; }
+                salle.mesurer(micro.niveau, table.rmsSortie, 0.1);
+            }
+        }, "micro-salle"); t.setDaemon(true); t.start();
+        journal.info(L.t("Micro de salle"), L.t("L'IA écoute la salle (seulement le niveau, rien n'est enregistré)."));
+        return true;
+    }
+
+    public synchronized void arreterSalle() {
+        if (!salleActive) return;
+        salleActive = false; micro.salle = false; salle.reinitialiser();
+        if (!micro.enregistre()) micro.arreter();
+        if (pilote != null) pilote.reglages.bonusAudace = 0;
+    }
+
+    /** Lance la battle : l'IA démarre le set si besoin, puis toi et elle, chacun votre tour. */
+    public void demarrerBattle(int mesures) {
+        battle.mesuresParTour = mesures; battle.premier = fr.piika.pupdj.coeur.ia.Battle.Joueur.TOI;
+        if (!pilote.actif) pilote.demarrer();
+        battle.demarrer(table.horloge);
+        journal.info(L.t("Battle"), String.format(Locale.FRANCE, L.t("C'est parti : %d mesures chacun, tu commences à la prochaine mesure."), mesures));
+    }
+    public void arreterBattle() {
+        if (!battle.actif) return;
+        battle.arreter(); table.mainHumaine = !pilote.actif || pilote.enPause;
+        journal.info(L.t("Battle"), L.t("Fin de la battle :") + " " + battle.score());
     }
 
     /** La liste des morceaux du set (avec l'heure), remplie toute seule. */
@@ -87,6 +133,13 @@ public final class Moteur {
         while (true) {
             try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
             try {
+                table.entrainement.actif = Session.entrainement(ctx) || battle.actif;
+                var bi = table.entrainement.dernier;
+                if (bi != null && bi != bilanVu) {
+                    bilanVu = bi;
+                    journal.info(L.t("Entraînement"), bi.enTexte());
+                    if (battle.actif) battle.noter(fr.piika.pupdj.coeur.ia.Battle.Joueur.TOI, bi.note / 100.0);
+                }
                 for (int i = 0; i < 4; i++) {
                     Platine p = table.platines[i]; Piste pi = p.piste;
                     if (pi == null || pi.source.startsWith("ia:") && !pi.titre.startsWith(L.t("Labo IA"))) { entendu[i] = 0; continue; }
@@ -95,6 +148,7 @@ public final class Moteur {
                     if (entendu[i] >= 20 && entendu[i] < 21) {
                         String c = pilote.actif ? L.t("joué par l'IA") : L.t("joué à la main");
                         liste.ajouter(pi.source, pi.titre, p.bpmJoue(), pi.tonalite, c, System.currentTimeMillis() - 20_000);
+                        if (table.enregistreur.actif()) chapitres.ajouter(table.enregistreur.secondes() - 20, pi.titre, p.bpmJoue() > 0 ? String.format(Locale.FRANCE, "%.0f BPM", p.bpmJoue()) : "");
                     }
                 }
             } catch (Throwable ignore) { }
@@ -193,6 +247,7 @@ public final class Moteur {
             double ecart = ps == null || pc == null || ps.bpm <= 0 ? 10 : Math.abs(s.bpmJoue() - pc.bpm * c.vitesse()) / Math.max(1, s.bpmJoue()) * 100;
             JugeTransition.Verdict v = table.enchaineur.juge.verdict(d, ecart, memoire.note(x));
             avis.enchainementDuPilote(s, c, st, annule, x, v);
+            if (battle.actif && !annule) battle.noter(fr.piika.pupdj.coeur.ia.Battle.Joueur.IA, v.score);
         }
         if (pilote != null) pilote.enchainementFini(c, annule);
     }

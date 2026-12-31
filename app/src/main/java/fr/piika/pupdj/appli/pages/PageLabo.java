@@ -25,7 +25,7 @@ public final class PageLabo implements Page {
     private final MainActivity a; private final View vue;
     private final TextView etat, plan;
     private final BoutonNeon bStyle, bSource, bLongueur, bAssets, composer;
-    private final PanneauAssets assets; private final PanneauParoles paroles;
+    private final PanneauAssets assets; private final PanneauParoles paroles; private final PanneauMashup mashup;
     private int source = -1, longueur = 1; private Style style = null; private double audace = 0.5; private boolean avecAssets = true;
     private volatile String travail = ""; private volatile double avance;
     private volatile Compositeur.Partition partition; private volatile Piste morceau; private volatile Style styleJoue;
@@ -81,6 +81,8 @@ public final class PageLabo implements Page {
         c.addView(p);
         paroles = new PanneauParoles(a); c.addView(paroles.vue);
         assets = new PanneauAssets(a); c.addView(assets.vue);
+        mashup = new PanneauMashup(a, p2 -> { morceau = p2; partition = null; styleJoue = null; });
+        c.addView(mashup.vue);
         vue = Outils.defilant(a, c);
         maj();
     }
@@ -182,7 +184,7 @@ public final class PageLabo implements Page {
         if (!e.contentEquals(etat.getText())) etat.setText(e);
         String pl = pa == null ? "" : L.t("Plan :") + " " + pa.plan() + " · " + Tonalite.NOTES[pa.tonique] + (pa.mineur ? " " + L.t("mineur") : " " + L.t("majeur"));
         if (!pl.contentEquals(plan.getText())) plan.setText(pl);
-        assets.rafraichir();
-        if (a.moteur.micro.actif()) paroles.maj();
+        assets.rafraichir(); mashup.maj();
+        if (a.moteur.micro.enregistre()) paroles.maj();
     }
 }

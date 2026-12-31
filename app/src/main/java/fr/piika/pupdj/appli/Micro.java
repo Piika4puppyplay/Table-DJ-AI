@@ -20,7 +20,7 @@ public final class Micro {
     /** @param enregistrer true = garder le son (paroles) ; false = seulement mesurer le niveau (salle) */
     @SuppressWarnings("MissingPermission")
     public synchronized boolean demarrer(boolean enregistrer) {
-        if (marche) return true;
+        if (marche) { if (enregistrer) { tampon.reset(); garder = true; } return true; }   // déjà ouvert pour la salle : on garde le son en plus
         int min = AudioRecord.getMinBufferSize(Piste.FE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         try { rec = new AudioRecord(MediaRecorder.AudioSource.MIC, Piste.FE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 8192) * 2); }
         catch (RuntimeException e) { return false; }
@@ -41,6 +41,11 @@ public final class Micro {
 
     /** Arrête ; renvoie la voix enregistrée en stéréo 44,1 kHz (vide si on ne gardait rien). */
     public synchronized short[] arreter() {
+        if (salle && marche) {                                       // le micro de salle continue : on rend seulement la voix
+            garder = false; byte[] b = tampon.toByteArray(); tampon.reset(); short[] out = new short[b.length];
+            for (int i = 0; i < b.length / 2; i++) { short v = (short) ((b[2 * i] & 0xFF) | (b[2 * i + 1] << 8)); out[2 * i] = v; out[2 * i + 1] = v; }
+            return out;
+        }
         marche = false;
         try { if (fil != null) fil.join(500); } catch (InterruptedException ignore) { }
         if (rec != null) { try { rec.stop(); } catch (RuntimeException ignore) { } rec.release(); rec = null; }
@@ -49,4 +54,8 @@ public final class Micro {
         niveau = 0; return out;
     }
     public boolean actif() { return marche; }
+    /** Vrai pendant un enregistrement de voix (pas pendant la seule écoute de la salle). */
+    public boolean enregistre() { return marche && garder; }
+    /** Le micro de salle l'utilise : arreter() ne coupe plus que l'enregistrement de la voix. */
+    public volatile boolean salle;
 }
